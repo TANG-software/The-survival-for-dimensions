@@ -10,7 +10,7 @@ import * as T from './textures.js';
 import * as W from './world.js';
 import { HorrorAudio, SOUND_SLOTS } from './audio.js';
 
-const BUILD = 'v1.5.0 · ' + __BUILDTIME__;
+const BUILD = 'v1.6.0 · ' + __BUILDTIME__;
 const PARAMS = new URLSearchParams(location.search);
 const AUTO = PARAMS.has('auto');
 const START_CHAPTER = PARAMS.get('chapter') || 'road';
@@ -49,7 +49,7 @@ const env = T.nightEnv();
 scene.environment = env;
 
 // flashlight
-const flash = new THREE.SpotLight(0xffe6c4, 120, 55, 0.52, 0.5, 1.15);
+const flash = new THREE.SpotLight(0xffe6c4, 52, 58, 0.47, 0.8, 1.45);
 flash.position.set(0.12, -0.12, 0);
 flash.castShadow = !TOUCH;
 flash.shadow.mapSize.set(1024, 1024);
@@ -251,7 +251,7 @@ let touchUIOn = TOUCH;
 
   // drag anywhere else on the canvas to look around
   canvas.addEventListener('pointerdown', (e) => {
-    if (!touchUIOn || e.pointerType === 'mouse' || e.target !== canvas) return;
+    if (!touchUIOn || e.target !== canvas) return;
     lookId = e.pointerId;
     lookPrev = { x: e.clientX, y: e.clientY };
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
@@ -297,11 +297,16 @@ if (TOUCH) {
 /* ------------------------------------------------------ quality + settings */
 
 const QUALITY = {
-  low:    { refl: 0,    reflRoom: 0,   shadows: false, bloom: false, pr: 1.0,  label: 'No reflections, no shadows. Fastest.' },
-  medium: { refl: 512,  reflRoom: 256, shadows: false, bloom: true,  pr: 1.35, label: 'Reflections at half size, no shadows.' },
-  high:   { refl: 1024, reflRoom: 512, shadows: true,  bloom: true,  pr: 1.75, label: 'Full reflections and shadows.' },
+  low:    { shadows: false, bloom: false, post: false, pr: 0.7,  lights: 3, dust: false,
+            label: 'No post-processing, no shadows, 3 lights. Lowest detail.' },
+  medium: { shadows: false, bloom: true,  post: true,  pr: 1.0,  lights: 5, dust: true,
+            label: 'Bloom, no shadows, 5 lights.' },
+  high:   { shadows: true,  bloom: true,  post: true,  pr: 1.75, lights: 7, dust: true,
+            label: 'Full post-processing, shadows, 7 lights.' },
 };
 let qualityName = 'high';
+let postOn = true;
+let lightBudget = 7;
 
 const REFLECT = { off: 0, low: 256, medium: 512, high: 1024 };
 let reflectName = 'high';
@@ -321,6 +326,13 @@ function applyReflections(name, save = true) {
     if (on) m.getRenderTarget().setSize(size, size);
   }
   if (levels.lobby) levels.lobby.reflOn = on;
+  const wet = levels.exterior && levels.exterior.wetMats;
+  if (wet) {
+    for (const m of wet) {
+      m.metalness = on ? (m.userData.baseMetal ?? 0.2) : 0.04;
+      m.envMapIntensity = on ? 1 : 0.15;
+    }
+  }
   if (levels.lobby && levels.lobby.floorOverlay) {
     levels.lobby.floorOverlay.material.opacity = on ? 0.5 : 1.0;
   }
@@ -354,6 +366,11 @@ function applyQuality(name, save = true) {
     });
   }
   bloom.enabled = q.bloom;
+  postOn = q.post;
+  lightBudget = q.lights;
+  for (const L of Object.values(levels)) {
+    L.group.traverse((o) => { if (o.userData && o.userData.isDust) o.visible = q.dust; });
+  }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pr));
   renderer.setSize(window.innerWidth, window.innerHeight);
   composer.setSize(window.innerWidth, window.innerHeight);
@@ -456,7 +473,7 @@ const centre = new THREE.Vector2(0, 0);
 let hovered = null;
 
 function syncTouch() {
-  if (!TOUCH) return;
+  if (!touchUIOn) return;
   let label = '';
   if (chapter === 'road') label = 'PULL OVER';
   else if (hovered) label = hovered.userData.interact.label;
@@ -483,7 +500,7 @@ function updateInteract() {
     const info = o && o.userData.interact;
     if (info && hits[0].distance < info.dist) {
       hovered = o;
-      text = TOUCH ? '' : '[E]  ' + info.label;
+      text = touchUIOn ? '' : '[E]  ' + info.label;
     }
   }
   prompt(text);
@@ -929,7 +946,7 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 
 canvas.addEventListener('mousedown', (e) => {
-  if (TOUCH) return;
+  if (touchUIOn) return;   // on-screen controls mean drag-to-look, not pointer lock
   if (!locked) {
     canvas.requestPointerLock?.();
     dragging = true;
@@ -948,7 +965,7 @@ addEventListener('mousemove', (e) => {
 
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
-  if (!locked && chapter !== 'none' && !settingsOpen) ui.pause.classList.add('show');
+  if (!locked && chapter !== 'none' && !settingsOpen && !touchUIOn) ui.pause.classList.add('show');
   if (locked) ui.pause.classList.remove('show');
 });
 
@@ -1095,7 +1112,7 @@ function frame(now) {
     // ---------- lights + level updates
     if (cur) {
       cur.tick(dt, tGlobal, camera.position);
-      if (cur.rig) cur.rig.update(camera.position, tGlobal, chapter === 'exterior' ? 5 : 7);
+      if (cur.rig) cur.rig.update(camera.position, tGlobal, Math.min(lightBudget, chapter === 'exterior' ? 5 : 99));
     }
 
     updateInteract();
@@ -1104,7 +1121,7 @@ function frame(now) {
   // ---------- flashlight flicker
   if (flashOn) {
     flashFlicker = Math.max(0, flashFlicker - dt * 2);
-    const base = 120;
+    const base = 52;
     let v = base;
     if (Math.sin(tGlobal * 13.7) * Math.sin(tGlobal * 3.1) > 0.965) v *= 0.25;
     if (chapter === 'corridor' && loop >= 3) v *= 0.85 + Math.sin(tGlobal * 21) * 0.15;
@@ -1135,7 +1152,16 @@ function frame(now) {
   }
 
   // ---------- render
-  composer.render();
+  if (postOn) {
+    composer.render();
+    if (ui.fade.style.opacity !== '0') ui.fade.style.opacity = 0;
+    if (ui.flash.style.opacity !== '0') ui.flash.style.opacity = 0;
+  } else {
+    // no post chain at all; fade and flash move to cheap DOM overlays
+    renderer.render(scene, camera);
+    ui.fade.style.opacity = grade.uniforms.uFade.value.toFixed(3);
+    ui.flash.style.opacity = Math.min(1, scareFlash * 0.85).toFixed(3);
+  }
 
   // ---------- fps
   fpsAcc += dt; fpsN++;
@@ -1150,7 +1176,7 @@ async function startGame() {
   ui.start.classList.remove('show');
   audio.init().catch((e) => console.warn('audio init failed', e));
   loadOptionalSounds();          // never blocks the first frame
-  if (TOUCH) {
+  if (TOUCH || touchUIOn) {
     try {
       const p = document.documentElement.requestFullscreen?.();
       if (p && p.catch) p.catch(() => {});

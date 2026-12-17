@@ -149,6 +149,7 @@ export function makeDust(count = 500, spread = 20, height = 4, size = 0.035) {
   });
   const pts = new THREE.Points(g, m);
   pts.userData.seed = seed;
+  pts.userData.isDust = true;
   pts.userData.base = p.slice(0);
   return pts;
 }
@@ -489,6 +490,8 @@ export function buildExterior(M, rig) {
 
   const ground = L.plane(400, 400, M.asphalt, 0, 0, 0);
   ground.receiveShadow = true;
+  L.wetMats = [M.asphalt];
+  M.asphalt.userData.baseMetal = M.asphalt.metalness;
 
   // the highway the car came in on — the hotel sits off to its left
   const hwy = new THREE.MeshStandardMaterial({
@@ -564,20 +567,55 @@ export function buildExterior(M, rig) {
 
   // the front doors: solid, old, hinged — and you have to open them
   L.frontDoors = [];
+  const DW = 1.66, DH = 2.95;
+  const railMat = new THREE.MeshStandardMaterial({ map: T.woodPlanks(1, 2, true), color: 0x8a6440, roughness: 0.62, metalness: 0.05 });
+  const panelMatD = new THREE.MeshStandardMaterial({ map: T.woodPlanks(1, 1, true), color: 0x6b4a2e, roughness: 0.8 });
   for (const s of [-1, 1]) {
     const pivot = new THREE.Group();
     pivot.position.set(s * 1.7, 0, -38.5);
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(1.66, 2.95, 0.1), M.woodDark);
-    slab.position.set(-s * 0.83, 1.475, 0);
-    const glassP = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 1.35),
-      new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.16 }));
-    glassP.position.set(-s * 0.83, 2.0, 0.055);
-    const glassP2 = glassP.clone(); glassP2.position.z = -0.055; glassP2.rotation.y = Math.PI;
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.46, 8), M.brass);
-    bar.position.set(-s * 1.3, 1.18, 0.1);
-    const kick = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.2, 0.13), M.brass);
-    kick.position.set(-s * 0.83, 0.15, 0.01);
-    pivot.add(slab, glassP, glassP2, bar, kick);
+    const cx = -s * (DW / 2);
+
+    // slab + recessed panels
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(DW, DH, 0.09), M.woodDark);
+    slab.position.set(cx, DH / 2, 0);
+    pivot.add(slab);
+    const panel = (py, ph) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(DW - 0.44, ph, 0.03), panelMatD);
+      m.position.set(cx, py, 0.05);
+      pivot.add(m);
+    };
+    panel(0.72, 1.0);
+    panel(1.98, 0.62);
+
+    // raised stiles and rails
+    const frame = (w, h, x, y) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.055), railMat);
+      m.position.set(cx + x, y, 0.055);
+      pivot.add(m);
+    };
+    frame(0.15, DH, -DW / 2 + 0.075, DH / 2);
+    frame(0.15, DH, DW / 2 - 0.075, DH / 2);
+    frame(DW, 0.15, 0, 0.075);
+    frame(DW, 0.16, 0, DH - 0.08);
+    frame(DW, 0.11, 0, 1.42);
+
+    // glazing in the upper panel
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(DW - 0.5, 0.5),
+      new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.13, side: THREE.DoubleSide }));
+    glass.position.set(cx, 1.98, 0.075);
+    pivot.add(glass);
+
+    // push bar across the middle + kick plate
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, DW - 0.34, 10), M.brass);
+    bar.rotation.z = Math.PI / 2;
+    bar.position.set(cx, 1.16, 0.14);
+    const barL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.06), M.brass);
+    barL.position.set(cx - (DW - 0.42) / 2, 1.16, 0.1);
+    const barR = barL.clone(); barR.position.x = cx + (DW - 0.42) / 2;
+    const kick = new THREE.Mesh(new THREE.BoxGeometry(DW - 0.2, 0.28, 0.025), M.brass);
+    kick.position.set(cx, 0.26, 0.06);
+    pivot.add(bar, barL, barR, kick);
+
     L.group.add(pivot);
     L.frontDoors.push({ pivot, s, open: 0 });
   }
@@ -669,9 +707,12 @@ export function buildExterior(M, rig) {
 
   // wet reflections: mirror-ish puddles
   for (let i = 0; i < 5; i++) {
+    const puddleMat = new THREE.MeshStandardMaterial({ color: 0x0a0c10, roughness: 0.06, metalness: 0.9, envMapIntensity: 1.6 });
+    puddleMat.userData.baseMetal = 0.9;
+    L.wetMats.push(puddleMat);
     const p = new THREE.Mesh(
       new THREE.CircleGeometry(1.6 + Math.random() * 2.4, 18),
-      new THREE.MeshStandardMaterial({ color: 0x0a0c10, roughness: 0.06, metalness: 0.9, envMapIntensity: 1.6 })
+      puddleMat
     );
     p.rotation.x = -Math.PI / 2;
     p.position.set((Math.random() - 0.5) * 30, 0.014, -12 - Math.random() * 22);
@@ -1131,7 +1172,7 @@ export function buildCorridor(M, rig) {
   // doors + number plates — full slabs standing proud of the wainscot, with
   // a casing, two recessed panels and a brass handle
   L.doors = [];
-  const panelMat = new THREE.MeshStandardMaterial({ color: 0x1b120c, roughness: 0.72 });
+  const panelMat = new THREE.MeshStandardMaterial({ map: T.woodPlanks(1, 1, true), color: 0x5e4229, roughness: 0.75 });
   for (let side = 0; side < 2; side++) {
     for (let i = 0; i < 7; i++) {
       const z = -5 - i * 6.4;

@@ -48,8 +48,9 @@ The demo is ~8–12 minutes if you explore, ~4 if you run.
 
 The **settings** button (top right, in game) opens two options, both remembered between visits:
 
-- **Graphics — Low / Medium / High.** Low turns off shadows and bloom and caps the pixel
-  ratio: the fastest possible frame. Medium keeps bloom. High is the full look — shadow
+- **Graphics — Low / Medium / High.** Low skips the entire post-processing chain (bloom,
+  grain, aberration), turns off shadows, drops to 3 lights per room, hides the dust, and
+  renders at 0.7× resolution. Medium keeps the post chain at 5 lights. High adds shadow
   maps and full resolution.
 - **Reflections — Off / Low / Med / High.** Its own control, because mirrors are the most
   expensive thing in the scene. Off removes them entirely (the marble floor becomes matte
