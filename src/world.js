@@ -594,13 +594,15 @@ export function buildExterior(M, rig) {
   }
 
   // building
-  // a shell, so there is an inside to walk into
-  L.box(35.2, 34, 0.6, M.facade, -19.4, 0, -39, { solid: false });
-  L.box(35.2, 34, 0.6, M.facade, 19.4, 0, -39, { solid: false });
-  L.box(74, 34, 0.6, M.facade, 0, 0, -65, { solid: false });
-  L.box(0.6, 34, 26, M.facade, -37, 0, -52, { solid: false });
-  L.box(0.6, 34, 26, M.facade, 37, 0, -52, { solid: false });
-  L.box(74, 0.6, 26, M.facade, 0, 34, -52, { solid: false });
+  // a shell, so there is an inside to walk into (hidden when the 3D hotel loads)
+  L.shell = [
+    L.box(35.2, 34, 0.6, M.facade, -19.4, 0, -39, { solid: false }),
+    L.box(35.2, 34, 0.6, M.facade, 19.4, 0, -39, { solid: false }),
+    L.box(74, 34, 0.6, M.facade, 0, 0, -65, { solid: false }),
+    L.box(0.6, 34, 26, M.facade, -37, 0, -52, { solid: false }),
+    L.box(0.6, 34, 26, M.facade, 37, 0, -52, { solid: false }),
+    L.box(74, 0.6, 26, M.facade, 0, 34, -52, { solid: false }),
+  ];
   // entrance gap
   L.collider(-37, -1.7, -39.2, -37.8);
   L.collider(1.7, 37, -39.2, -37.8);
@@ -700,6 +702,16 @@ export function buildExterior(M, rig) {
     L.group.add(pivot);
     L.frontDoors.push({ pivot, s, open: 0 });
   }
+  // warm wash so the stone entrance reads at night
+  const porchLight = new THREE.PointLight(0xffb877, 220, 26, 1.7);
+  porchLight.position.set(0, 4.5, -34.5);
+  L.group.add(porchLight);
+  rig.add(porchLight, 220, { flicker: 0.08, speed: 3, always: true });
+  const washLight = new THREE.PointLight(0xffa060, 320, 42, 1.6);
+  washLight.position.set(0, 11, -30);
+  L.group.add(washLight);
+  rig.add(washLight, 320, { flicker: 0.05, speed: 1.7, always: true });
+
   // stone threshold so the doors do not look like they float
   L.box(3.6, 0.06, 0.5, M.marbleWall, 0, 0, -38.5);
   L.doorsOpen = false;
@@ -1211,12 +1223,12 @@ export function buildLobby(M, rig) {
     }
     // the manager watches you
     const cp = camPos ? { x: camPos.x, z: camPos.z - L.group.position.z } : null;
-    if (L.manager.visible && cp && L.manager.userData.head) {
+    if (L.manager.visible && cp) {
       const dx = cp.x - L.manager.position.x;
       const dz = cp.z - L.manager.position.z;
-      const h = L.manager.userData.head;
-      let diff = ((Math.atan2(dx, dz) - h.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
-      h.rotation.y = Math.max(-0.9, Math.min(0.9, h.rotation.y + diff * Math.min(1, dt * 1.5)));
+      const target = L.manager.userData.head || L.manager;
+      let diff = ((Math.atan2(dx, dz) - target.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
+      target.rotation.y = Math.max(-0.9, Math.min(0.9, target.rotation.y + diff * Math.min(1, dt * 1.5)));
     }
     idlePerson(L.manager, t, 1);
     chand.rotation.y = Math.sin(t * 0.4) * 0.05;

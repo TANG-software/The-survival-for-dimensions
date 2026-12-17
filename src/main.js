@@ -6,11 +6,14 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { MALE_PLAYER_B64 } from './character.js';
 import * as T from './textures.js';
 import * as W from './world.js';
 import { HorrorAudio, SOUND_SLOTS } from './audio.js';
 
-const BUILD = 'v1.7.0 · ' + __BUILDTIME__;
+const BUILD = 'v1.8.0 · ' + __BUILDTIME__;
 const PARAMS = new URLSearchParams(location.search);
 const AUTO = PARAMS.has('auto');
 const START_CHAPTER = PARAMS.get('chapter') || 'road';
@@ -163,6 +166,89 @@ const levels = {
 let cur = null;
 let chapter = 'none';
 
+/* --------------------------------------------------------------- 3D assets */
+
+const hotelRoot = new THREE.Group();
+hotelRoot.visible = false;
+let hotelLoaded = false;
+let characterScene = null;
+
+function prepHotel(root) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = false;
+    o.receiveShadow = false;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m) continue;
+      const n = (m.name || '').toLowerCase();
+      const metal = /iron|glass|trim|roof/.test(n);
+      m.metalness = metal ? 0.55 : 0.0;
+      m.roughness = metal ? 0.5 : 0.88;
+      m.envMapIntensity = 0.5;
+      // windows and sign are lit from inside in the texture: make them emit
+      if (n === 'glow' && m.map) {
+        m.emissive = new THREE.Color(0xffcf9a);
+        m.emissiveMap = m.map;
+        m.emissiveIntensity = 2.4;
+      } else if (n === 'sign' && m.map) {
+        m.emissive = new THREE.Color(0xffd9a8);
+        m.emissiveMap = m.map;
+        m.emissiveIntensity = 1.1;
+      }
+      m.needsUpdate = true;
+    }
+  });
+}
+
+function placeCharacters() {
+  if (!characterScene) return;
+  const L = levels.lobby;
+  const mgr = SkeletonUtils.clone(characterScene);
+  mgr.position.copy(L.manager.position);
+  mgr.rotation.y = 0;
+  mgr.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+  L.group.add(mgr);
+  L.manager.visible = false;
+  L.manager = mgr;
+
+  const road = levels.road;
+  if (road.friend && road.cabin) {
+    const f = SkeletonUtils.clone(characterScene);
+    f.position.copy(road.friend.position);
+    f.rotation.copy(road.friend.rotation);
+    f.scale.copy(road.friend.scale);
+    f.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+    road.cabin.add(f);
+    road.friend.visible = false;
+    road.friendModel = f;
+  }
+}
+
+async function loadAssets() {
+  const loader = new GLTFLoader();
+  try {
+    const bin = Uint8Array.from(atob(MALE_PLAYER_B64), (c) => c.charCodeAt(0));
+    const gltf = await new Promise((res, rej) => loader.parse(bin.buffer, '', res, rej));
+    characterScene = gltf.scene;
+  } catch (e) { console.warn('character model failed:', e.message); }
+
+  if (location.protocol !== 'file:') {
+    try {
+      const g = await loader.loadAsync('assets/haunted_hotel.glb');
+      const root = g.scene;
+      root.traverse((o) => { if (o.name === 'ground') o.visible = false; });
+      prepHotel(root);
+      // its front wall (local z 14.7) lands on our doorway at z = -39
+      root.position.set(0, 0, -53.7);
+      hotelRoot.add(root);
+      hotelLoaded = true;
+    } catch (e) { console.warn('hotel model failed:', e.message); }
+  }
+  placeCharacters();
+  applyQuality(qualityName, false);
+}
+
 // The lobby sits inside the hotel shell, so opening the front doors reveals the
 // real interior and you simply walk in. No teleport, no separate page.
 (function joinHotel() {
@@ -177,6 +263,7 @@ let chapter = 'none';
   ext.updates.push(...lob.updates);
   for (const it of lob.rig.items) { it.pos.z += DZ; ext.rig.items.push(it); }
   ext.hotelLobby = lob;
+  ext.group.add(hotelRoot);
 })();
 
 /* ------------------------------------------------------------------ player */
@@ -387,6 +474,9 @@ function applyQuality(name, save = true) {
       (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.needsUpdate = true; });
     });
   }
+  const useModel = hotelLoaded && qualityName !== 'low';
+  hotelRoot.visible = useModel;
+  for (const m of levels.exterior.shell || []) m.visible = !useModel;
   bloom.enabled = q.bloom;
   postOn = q.post;
   lightBudget = q.lights;
@@ -1178,6 +1268,13 @@ function frame(now) {
       }
     }
 
+    // ---------- the 3D hotel is the outside; hide it once you are through the door
+    if (hotelLoaded) {
+      const inside = player.pos.z < -39.5;
+      hotelRoot.visible = qualityName !== 'low' && !inside;
+      for (const m of levels.exterior.shell || []) m.visible = qualityName === 'low';
+    }
+
     // ---------- the lift opens by itself as you walk up to it
     if (chapter === 'exterior' && hotelEntered) {
       const L = levels.lobby;
@@ -1290,6 +1387,10 @@ function frame(now) {
 
 async function startGame() {
   ui.start.classList.remove('show');
+  ui.loading.style.display = 'flex';
+  ui.loading.textContent = 'OPENING THE HOTEL\u2026';
+  await loadAssets();
+  ui.loading.style.display = 'none';
   audio.init().catch((e) => console.warn('audio init failed', e));
   loadOptionalSounds();          // never blocks the first frame
   if (TOUCH || touchUIOn) {
@@ -1333,7 +1434,7 @@ ui.start.classList.add('show');
 document.getElementById('begin').addEventListener('click', startGame);
 document.getElementById('again').addEventListener('click', () => location.reload());
 
-if (AUTO) { ui.start.classList.remove('show'); enter(START_CHAPTER); requestAnimationFrame(frame); }
+if (AUTO) { ui.start.classList.remove('show'); enter(START_CHAPTER); requestAnimationFrame(frame); loadAssets(); }
 
 // expose a couple of handles for debugging from the console
 window.TSFD = window.HOTEL = { scene, camera, renderer, levels, enter, player, audio, fadeTo, flash, bloom, inv, heldKey,

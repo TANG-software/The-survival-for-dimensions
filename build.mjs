@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, cpSync } from 'node:fs';
 
 const out = 'dist/TheSurvivalForDimensions.html';
 mkdirSync('dist', { recursive: true });
@@ -18,4 +18,6 @@ const res = await build({
 const js = res.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const html = readFileSync('src/index.html', 'utf8').replace('/*__BUNDLE__*/', () => js);
 writeFileSync(out, html);
+// ship the 3D assets next to the page
+cpSync('assets', 'dist/assets', { recursive: true });
 console.log(out, (html.length / 1024).toFixed(0) + ' KB');

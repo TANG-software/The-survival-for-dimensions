@@ -28,6 +28,27 @@ before audio can play.
 
 For the best first impression: full screen (F11), headphones, lights off.
 
+### 3D assets
+
+The hotel exterior and the people come from two glTF files:
+
+- `assets/haunted_hotel.glb` — 33 MB, 286k triangles, 38 textures. Loaded over http only.
+- `male_player.glb` — 4.7k triangles, rigged. **Embedded in the HTML**, so the characters
+  always work even from `file://`.
+
+Put both files in an `assets/` folder next to the HTML. If the hotel cannot load (for
+example when you double-click the file instead of serving it), the game falls back to the
+procedural facade automatically and everything still plays.
+
+Because of that, **serve the folder** rather than opening the file directly:
+
+```
+python -m http.server 8000
+```
+
+The 3D hotel is hidden when you are inside the building (its own rooms would fight the
+lobby) and at **Low** graphics, where the cheap procedural shell is used instead.
+
 **On a phone** it adapts on its own: an on-screen stick and buttons appear, the frame rate
 drops to a mobile profile, and the page goes fullscreen and locks to **landscape** on start
 (if the lock is refused, a "turn your phone sideways" card covers the screen until you do).
