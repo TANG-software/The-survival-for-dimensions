@@ -10,7 +10,7 @@ import * as T from './textures.js';
 import * as W from './world.js';
 import { HorrorAudio, SOUND_SLOTS } from './audio.js';
 
-const BUILD = 'v1.6.1 · ' + __BUILDTIME__;
+const BUILD = 'v1.7.0 · ' + __BUILDTIME__;
 const PARAMS = new URLSearchParams(location.search);
 const AUTO = PARAMS.has('auto');
 const START_CHAPTER = PARAMS.get('chapter') || 'road';
@@ -49,7 +49,7 @@ const env = T.nightEnv();
 scene.environment = env;
 
 // flashlight
-const flash = new THREE.SpotLight(0xffe6c4, 52, 58, 0.47, 0.8, 1.45);
+const flash = new THREE.SpotLight(0xffe6c4, 95, 90, 0.5, 0.72, 1.15);
 flash.position.set(0.12, -0.12, 0);
 flash.castShadow = !TOUCH;
 flash.shadow.mapSize.set(1024, 1024);
@@ -162,6 +162,22 @@ const levels = {
 
 let cur = null;
 let chapter = 'none';
+
+// The lobby sits inside the hotel shell, so opening the front doors reveals the
+// real interior and you simply walk in. No teleport, no separate page.
+(function joinHotel() {
+  const ext = levels.exterior;
+  const lob = levels.lobby;
+  const DZ = -17;                       // slide the lobby into the building
+  lob.group.position.z = DZ;
+  ext.group.add(lob.group);
+  for (const c of lob.colliders) ext.colliders.push({ x0: c.x0, x1: c.x1, z0: c.z0 + DZ, z1: c.z1 + DZ, off: c.off });
+  for (const t of lob.triggers) ext.triggers.push({ x0: t.x0, x1: t.x1, z0: t.z0 + DZ, z1: t.z1 + DZ, cb: t.cb, fired: false });
+  ext.interactables.push(...lob.interactables);
+  ext.updates.push(...lob.updates);
+  for (const it of lob.rig.items) { it.pos.z += DZ; ext.rig.items.push(it); }
+  ext.hotelLobby = lob;
+})();
 
 /* ------------------------------------------------------------------ player */
 
@@ -591,6 +607,91 @@ function enter(name) {
   }
 }
 
+/* ---------------------------------------------------- inventory + held item */
+
+// Size classes: how many of the 15 cells an object eats. Items are drawn as one
+// block spanning those cells, so a large object reads as a single big slot.
+const SIZE_SLOTS = { small: 1, medium: 2, large: 3, huge: 4 };
+const inv = { you: [], friend: [] };
+
+function invFreeRow(bag, need) {
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c + need <= 5; c++) {
+      const clash = bag.some((it) => it.row === r && !(it.col + SIZE_SLOTS[it.size] <= c || c + need <= it.col));
+      if (!clash) return { row: r, col: c };
+    }
+  }
+  return null;
+}
+
+function addItem(who, item) {
+  const bag = inv[who];
+  const need = SIZE_SLOTS[item.size] || 1;
+  const spot = invFreeRow(bag, need);
+  if (!spot) return false;
+  bag.push(Object.assign({}, item, spot));
+  renderInv();
+  return true;
+}
+
+function renderInv() {
+  for (const who of ['you', 'friend']) {
+    const el = document.querySelector('#inv .grid[data-who="' + who + '"]');
+    if (!el) continue;
+    el.innerHTML = '';
+    for (let i = 0; i < 15; i++) {
+      const c = document.createElement('div');
+      c.className = 'cell';
+      el.appendChild(c);
+    }
+    for (const it of inv[who]) {
+      const d = document.createElement('div');
+      d.className = 'item ' + it.size;
+      d.style.gridColumn = (it.col + 1) + ' / span ' + SIZE_SLOTS[it.size];
+      d.style.gridRow = String(it.row + 1);
+      d.textContent = it.name;
+      el.appendChild(d);
+    }
+  }
+}
+
+const invEl = document.getElementById('inv');
+let invOpen = false;
+function openInv() {
+  invOpen = true;
+  invEl.classList.add('show');
+  ui.pause.classList.remove('show');
+  settingsEl.classList.remove('show');
+  settingsOpen = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  renderInv();
+}
+function closeInv() {
+  invOpen = false;
+  invEl.classList.remove('show');
+  if (!touchUIOn && chapter !== 'none') canvas.requestPointerLock?.();
+}
+document.getElementById('closeInv').addEventListener('click', closeInv);
+document.getElementById('btnI').addEventListener('click', () => { if (touchUIOn) openInv(); });
+
+// whatever you pick up stays in your hand
+const heldKey = new THREE.Group();
+{
+  const m = new THREE.MeshStandardMaterial({ color: 0xc9a24a, roughness: 0.3, metalness: 1 });
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.11), m);
+  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.007, 6, 12), m);
+  bow.position.z = -0.062;
+  bow.rotation.x = Math.PI / 2;
+  const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.01, 0.012), m);
+  tooth.position.set(0.014, 0, 0.048);
+  heldKey.add(shaft, bow, tooth);
+  heldKey.position.set(0.23, -0.2, -0.4);
+  heldKey.rotation.set(0.15, -0.6, 0.25);
+  heldKey.visible = false;
+  camera.add(heldKey);
+}
+renderInv();
+
 /* ---- chapter 1: the car --------------------------------------------------- */
 
 function scriptRoad() {
@@ -599,7 +700,8 @@ function scriptRoad() {
   fadeTo(0, 1.4);
   story.at(0.8, () => say('1:04 AM. Route 9.'));
   story.at(4.0, () => say('You have not passed a single car in an hour.', 'YOU'));
-  story.at(8.0, () => say("Pull over, man. You're not blinking.", 'FRIEND'));
+  story.at(8.0, () => { say("Pull over, man. You're not blinking.", 'FRIEND'); levels.road.camYaw = -1.15; });
+  story.at(11.5, () => { levels.road.camYaw = 0; });
   story.at(12.0, () => say("There's nothing to pull over *to*.", 'YOU'));
   story.at(15.5, () => {
     say("Then wake me when there is.", 'FRIEND');
@@ -643,48 +745,51 @@ function scriptExterior() {
     if (X.doorsOpen) { objective('Go inside'); say('They swing in on their own weight.'); }
     else { objective('Open the doors'); audio.doorSlam(0.5); }
   };
-  levels.exterior.onEnterHotel = () => {
-    if (chapter !== 'exterior') return;
-    audio.creak(0.7);
-    fadeTo(1, 0.7, () => { enter('lobby'); fadeTo(0, 1.0); });
+  X.onEnterHotel = () => {
+    if (chapter !== 'exterior' || hotelEntered) return;
+    hotelEntered = true;
+    audio.creak(0.6);
+    objective('Talk to the manager');
+    const T = story.t;
+    story.at(T + 0.8, () => say('Wet carpet. Old flowers. Something sweet underneath.'));
+    story.at(T + 4.5, () => { say('Room one-oh-four. Seventh floor.', 'MANAGER'); audio.creak(0.4); });
+    story.at(T + 6.5, () => { if (X.hotelLobby) X.hotelLobby.startKeyDrop(); });
+    story.at(T + 9.0, () => say('Two hundred rooms. You are the only guest.', 'MANAGER'));
+    story.at(T + 12.5, () => {
+      say("Don't stop on six.", 'MANAGER');
+      objective('Take the key from the desk');
+    });
   };
+  setupLobby();
 }
 
 /* ---- chapter 3: the lobby ------------------------------------------------ */
 
-function scriptLobby() {
-  card('CHAPTER III  ·  THE LOBBY', 2800);
-  objective('Talk to the manager');
-  fadeTo(1, 0.01);
-  fadeTo(0, 1.2);
+let hotelEntered = false;
+
+/** Wires the lobby up. Called when the hotel chapter starts; the beats start
+ *  when the player actually steps inside. */
+function setupLobby() {
   const L = levels.lobby;
   L.manager.visible = true;
-  L.key.visible = true;
+  L.key.visible = false;
   L.elevator.open = 0;
-
-  story.at(1.2, () => say('Wet carpet. Old flowers. Something sweet underneath.'));
-  story.at(6.0, () => {
-    say('Room one-oh-four. Seventh floor.', 'MANAGER');
-    audio.creak(0.5);
-  });
-  story.at(10.5, () => say('Two hundred rooms. You are the only guest.', 'MANAGER'));
-  story.at(14.0, () => {
-    say("Don't stop on six.", 'MANAGER');
-    objective('Take the key from the desk');
-  });
+  L.blackedOut = false;
+  hotelEntered = false;
 
   L.onKey = () => {
-    if (chapter !== 'lobby' || !L.key.visible) return;
+    if (chapter !== 'exterior' || !L.key.visible) return;
     L.key.visible = false;
     audio.key(0.9);
     audio.stinger(0.5);
     scare(0.25);
     L.manager.visible = false;
-    objective('Call the elevator');
+    objective('Call the lift');
     say('The manager is not behind the desk any more.', 'YOU');
-    setTimeout(() => { if (chapter === 'lobby') say('One-oh-four. Seventh floor.', 'MANAGER'); }, 4200);
-    // the power dies a moment later — this is the condition the torch exists for
-    setTimeout(() => { if (chapter === 'lobby') blackout(); }, 3200);
+    addItem('you', { id: 'key104', name: 'Room 104 key', size: 'small', icon: 'key' });
+    heldKey.visible = true;
+    setTimeout(() => { if (chapter === 'exterior') say('One-oh-four. Seventh floor.', 'MANAGER'); }, 4200);
+    setTimeout(() => { if (chapter === 'exterior') blackout(); }, 3200);
   };
 
   const setDoors = (target, ms, done) => {
@@ -700,7 +805,7 @@ function scriptLobby() {
   };
 
   L.onElevator = () => {
-    if (chapter !== 'lobby') return;
+    if (chapter !== 'exterior') return;
     if (L.elevator.open > 0.05 || L.elevator.opening || L.elevator.busy) return;
     L.elevator.opening = true;
     audio.chime(0.7);
@@ -713,7 +818,7 @@ function scriptLobby() {
 
   // pick any of the twelve floors
   L.onFloor = (n) => {
-    if (chapter !== 'lobby' || L.elevator.busy) return;
+    if (chapter !== 'exterior' || L.elevator.busy) return;
     L.elevator.busy = true;
     objective('Floor ' + n);
     audio.chime(0.55);
@@ -947,7 +1052,12 @@ addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyF') { flashOn = !flashOn; audio.chime(0.15); }
   if (e.code === 'KeyR') { if (chapter === 'corridor') { loopAgain(); } }
-  if (e.code === 'Escape') { if (settingsOpen) closeSettings(); else ui.pause.classList.toggle('show'); }
+  if (e.code === 'KeyI') { if (invOpen) closeInv(); else openInv(); }
+  if (e.code === 'Escape') {
+    if (invOpen) closeInv();
+    else if (settingsOpen) closeSettings();
+    else ui.pause.classList.toggle('show');
+  }
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 
@@ -1069,7 +1179,7 @@ function frame(now) {
     }
 
     // ---------- the lift opens by itself as you walk up to it
-    if (chapter === 'lobby') {
+    if (chapter === 'exterior' && hotelEntered) {
       const L = levels.lobby;
       if (L.elevator.open < 0.05 && !L.elevator.opening) {
         const d = Math.hypot(player.pos.x - 11.0, player.pos.z + 30);
@@ -1127,7 +1237,7 @@ function frame(now) {
   // ---------- flashlight flicker
   if (flashOn) {
     flashFlicker = Math.max(0, flashFlicker - dt * 2);
-    const base = 52;
+    const base = 95;
     let v = base;
     if (Math.sin(tGlobal * 13.7) * Math.sin(tGlobal * 3.1) > 0.965) v *= 0.25;
     if (chapter === 'corridor' && loop >= 3) v *= 0.85 + Math.sin(tGlobal * 21) * 0.15;
@@ -1226,5 +1336,5 @@ document.getElementById('again').addEventListener('click', () => location.reload
 if (AUTO) { ui.start.classList.remove('show'); enter(START_CHAPTER); requestAnimationFrame(frame); }
 
 // expose a couple of handles for debugging from the console
-window.TSFD = window.HOTEL = { scene, camera, renderer, levels, enter, player, audio, fadeTo, flash, bloom,
+window.TSFD = window.HOTEL = { scene, camera, renderer, levels, enter, player, audio, fadeTo, flash, bloom, inv, heldKey,
   get fade() { return fadeState; }, get chapter() { return chapter; }, get loop() { return loop; } };

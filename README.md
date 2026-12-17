@@ -41,6 +41,7 @@ Nothing to configure.
 | `E` | the labelled button | interact: open doors, take the key, call the lift, pick a floor |
 | `F` | **light** | flashlight on-off |
 | `Esc` | **II** | pause |
+| `I` | **inv** | inventory |
 
 The demo is ~8–12 minutes if you explore, ~4 if you run.
 
@@ -92,6 +93,9 @@ mirror the entrance.
 a semi-transparent marble layer over it, so you see the chandelier and the wall sconces
 reflected in polished stone. The manager behind the desk turns his head to follow you
 and is not there any more once you take the key.
+
+The lobby is **inside the hotel**, not a separate page: the front doors open onto the
+real interior and you walk straight in, in the same continuous space.
 
 The lift is a real car behind a doorway: sliding doors, a floor display above them that
 counts and shows the direction, twelve selectable floor buttons, and a polished interior
@@ -227,3 +231,14 @@ are the numbers and tricks that transfer directly:
   `scriptRoom` in `src/main.js`.
 
 Build stamp is in the bottom-right corner of the running demo.
+
+---
+
+## Inventory
+
+30 cells: 15 for you, 15 for your friend, and you can manage both from your own screen.
+Objects are stored **by size, not by count** — a small object takes 1 cell, medium 2,
+large 3, very large 4, and the item is drawn as one block spanning its cells rather than
+as several separate slots. Open it with `I` or the **inv** button.
+
+Whatever you pick up stays visible in your hand (the key is the first one).

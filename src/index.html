@@ -103,6 +103,27 @@
   #settings .opts button.on { border-color: var(--blood); color: #e6dcc8; background: rgba(184,52,42,.2); }
   #settings .hint { font-size: 11px; color: #5f5a51; margin: 0 0 22px; line-height: 1.55; }
   #settings .btn { display: block; margin: 6px auto 0; }
+
+  #settings, #inv { z-index: 43; }
+  #inv .panel {
+    border: 1px solid #2a2723; background: rgba(8,8,9,.95);
+    padding: 22px 28px; width: min(520px, 92vw);
+    max-height: 92vh; overflow-y: auto;
+  }
+  #inv h3 { letter-spacing: .34em; font-weight: 400; font-size: 13px; margin: 0 0 16px; text-align: center; text-indent: .34em; }
+  #inv .who { font-size: 10px; letter-spacing: .22em; color: #8e8779; margin: 14px 0 7px; text-transform: uppercase; }
+  #inv .grid { display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(3, 36px); gap: 3px; }
+  #inv .cell { border: 1px solid #262320; background: rgba(255,255,255,.02); }
+  #inv .item {
+    border: 1px solid rgba(184,52,42,.65); background: rgba(184,52,42,.2);
+    color: #efe6d4; font-size: 9px; letter-spacing: .06em; line-height: 1.1;
+    display: flex; align-items: center; justify-content: center; text-align: center;
+    padding: 2px; overflow: hidden;
+  }
+  html.touch #inv .grid { grid-template-rows: repeat(3, 26px); }
+  html.touch #inv .panel { padding: 16px 18px; }
+  html.touch #inv h3 { font-size: 11px; margin-bottom: 8px; }
+  #inv .btn { display: block; margin: 20px auto 0; }
   html.touch #prompt { top: calc(50% + 46px); font-size: 13px; }
 
   #stick {
@@ -206,6 +227,7 @@
   <div id="tbtns">
     <button class="tbtn" id="btnE"></button>
     <div id="trow">
+      <button class="tbtn" id="btnI">inv</button>
       <button class="tbtn" id="btnF">light</button>
       <button class="tbtn" id="btnP">II</button>
     </div>
@@ -248,6 +270,17 @@
 </div>
 
 <button id="gear">settings</button>
+
+<div id="inv" class="screen">
+  <div class="panel">
+    <h3>INVENTORY</h3>
+    <div class="who">You · 15 cells</div>
+    <div class="grid" data-who="you"></div>
+    <div class="who">Friend · 15 cells</div>
+    <div class="grid" data-who="friend"></div>
+    <button class="btn" id="closeInv">Close</button>
+  </div>
+</div>
 
 <div id="settings" class="screen">
   <div class="panel">

@@ -166,6 +166,71 @@ export function animateDust(pts, t) {
   pos.needsUpdate = true;
 }
 
+/** A person: suit, shirt, tie, face, hands. Used for the friend and the manager. */
+export function makePerson(opts = {}) {
+  const { suit = 0x2a3242, shirt = 0xd8d2c4, tie = 0x6a1a1a, skin = 0xb98b6a, hair = 0x171310, scale = 1 } = opts;
+  const g = new THREE.Group();
+  const suitMat = new THREE.MeshStandardMaterial({ color: suit, roughness: 0.86, metalness: 0.02 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: skin, roughness: 0.68 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: hair, roughness: 0.95 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: shirt, roughness: 0.8 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x100d0a, roughness: 0.45, metalness: 0.2 });
+
+  const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.09, 0.3), shoeMat);
+  shoeL.position.set(-0.11, 0.045, 0.04);
+  const shoeR = shoeL.clone(); shoeR.position.x = 0.11;
+  const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.7, 3, 8), suitMat);
+  legL.position.set(-0.11, 0.46, 0);
+  const legR = legL.clone(); legR.position.x = 0.11;
+
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.5, 4, 12), suitMat);
+  torso.position.y = 1.16;
+  torso.scale.set(1, 1, 0.7);
+
+  const shirtM = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.44, 0.05), shirtMat);
+  shirtM.position.set(0, 1.2, 0.115);
+  const tieM = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.02), new THREE.MeshStandardMaterial({ color: tie, roughness: 0.6 }));
+  tieM.position.set(0, 1.18, 0.145);
+
+  const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.52, 3, 8), suitMat);
+  armL.position.set(-0.26, 1.1, 0);
+  armL.rotation.z = 0.09;
+  const armR = armL.clone(); armR.position.x = 0.26; armR.rotation.z = -0.09;
+  const handL = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), skinMat);
+  handL.position.set(-0.3, 0.8, 0.02);
+  const handR = handL.clone(); handR.position.x = 0.3;
+
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.1, 8), skinMat);
+  neck.position.y = 1.5;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 12), skinMat);
+  head.position.y = 1.65;
+  head.scale.set(0.92, 1.1, 0.95);
+  const hairM = new THREE.Mesh(new THREE.SphereGeometry(0.134, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), hairMat);
+  hairM.position.y = 1.67;
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.055, 6), skinMat);
+  nose.position.set(0, 1.63, 0.128);
+  nose.rotation.x = Math.PI / 2;
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x14100e });
+  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), eyeMat);
+  eyeL.position.set(-0.045, 1.68, 0.112);
+  const eyeR = eyeL.clone(); eyeR.position.x = 0.045;
+
+  g.add(shoeL, shoeR, legL, legR, torso, shirtM, tieM, armL, armR, handL, handR, neck, head, hairM, nose, eyeL, eyeR);
+  g.scale.setScalar(scale);
+  g.userData = { head, torso, armL, armR };
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+  return g;
+}
+
+export function idlePerson(p, t, amp = 1) {
+  const d = p.userData;
+  if (!d || !d.torso) return;
+  p.position.y = Math.sin(t * 1.1) * 0.006 * amp;
+  d.torso.rotation.z = Math.sin(t * 0.7) * 0.012 * amp;
+  if (d.armL) d.armL.rotation.x = Math.sin(t * 0.55) * 0.035 * amp;
+  if (d.armR) d.armR.rotation.x = Math.sin(t * 0.55 + 1.3) * 0.035 * amp;
+}
+
 /** Tall, thin, featureless thing. */
 export function makeEntity(scale = 1) {
   const g = new THREE.Group();
@@ -224,8 +289,9 @@ export function buildRoad(M, rig) {
   });
   L.plane(13, 500, roadMat, 0, 0.0, 0);
   const dashMat = new THREE.MeshStandardMaterial({ color: 0xd9d2b8, roughness: 0.6, emissive: 0x4a4636, emissiveIntensity: 1.0 });
-  for (let i = 0; i < 40; i++) {
-    L.plane(0.22, 2.4, dashMat, 0, 0.012, -i * 8 + 20);
+  L.dashes = [];
+  for (let i = 0; i < 44; i++) {
+    L.dashes.push(L.plane(0.22, 2.4, dashMat, 0, 0.012, -i * 8 + 20));
   }
   for (const s of [-1, 1]) {
     L.plane(0.14, 500, dashMat, s * 6.2, 0.012, 0);
@@ -314,14 +380,12 @@ export function buildRoad(M, rig) {
   };
   seat(-0.42); seat(0.46);
 
-  const friend = new THREE.Group();
-  const fBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.45, 4, 10), new THREE.MeshStandardMaterial({ color: 0x0a0a0d, roughness: 1 }));
-  fBody.position.y = 0.95;
-  const fHead = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshStandardMaterial({ color: 0x0d0d10, roughness: 1 }));
-  fHead.position.y = 1.32;
-  friend.add(fBody, fHead);
-  friend.position.set(0.46, 0.02, 0.42);
+  // your friend, in the passenger seat
+  const friend = makePerson({ suit: 0x3b3029, shirt: 0xcfc7b8, tie: 0x3b3029, skin: 0xb98b6a, hair: 0x120f0d, scale: 0.82 });
+  friend.position.set(0.54, -0.08, 0.02);
+  friend.rotation.y = 0.3;
   cabin.add(friend);
+  L.friend = friend;
 
   // headlights
   for (const s of [-1, 1]) {
@@ -464,6 +528,14 @@ export function buildRoad(M, rig) {
     }
     hotel.position.z += dt * 1.2;
 
+    // the road stripes rush at you: this is what sells the speed
+    for (const d of L.dashes) {
+      d.position.z += dt * 27;
+      if (d.position.z > 26) d.position.z -= 352;
+    }
+    // scripted glance at your friend
+    mount.rotation.y += ((L.camYaw || 0) - mount.rotation.y) * Math.min(1, dt * 2.2);
+    idlePerson(L.friend, t, 0.8);
     wiper.rotation.z = Math.sin(t * 2.4) * 0.5;
     // shake
     cabin.position.y = Math.sin(t * 9.1) * 0.006 + Math.sin(t * 3.3) * 0.004;
@@ -522,11 +594,19 @@ export function buildExterior(M, rig) {
   }
 
   // building
-  L.box(74, 34, 26, M.facade, 0, 0, -52, { solid: false });
-  L.collider(-37, 37, -65, -38.6);
+  // a shell, so there is an inside to walk into
+  L.box(35.2, 34, 0.6, M.facade, -19.4, 0, -39, { solid: false });
+  L.box(35.2, 34, 0.6, M.facade, 19.4, 0, -39, { solid: false });
+  L.box(74, 34, 0.6, M.facade, 0, 0, -65, { solid: false });
+  L.box(0.6, 34, 26, M.facade, -37, 0, -52, { solid: false });
+  L.box(0.6, 34, 26, M.facade, 37, 0, -52, { solid: false });
+  L.box(74, 0.6, 26, M.facade, 0, 34, -52, { solid: false });
   // entrance gap
   L.collider(-37, -1.7, -39.2, -37.8);
   L.collider(1.7, 37, -39.2, -37.8);
+  L.collider(-37, 37, -65.4, -64.6);
+  L.collider(-37.4, -36.6, -65, -39);
+  L.collider(36.6, 37.4, -65, -39);
 
   // window grid
   const winGeo = new THREE.PlaneGeometry(1.5, 1.9);
@@ -612,13 +692,16 @@ export function buildExterior(M, rig) {
     const barL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.06), M.brass);
     barL.position.set(cx - (DW - 0.42) / 2, 1.16, 0.1);
     const barR = barL.clone(); barR.position.x = cx + (DW - 0.42) / 2;
-    const kick = new THREE.Mesh(new THREE.BoxGeometry(DW - 0.2, 0.28, 0.025), M.brass);
-    kick.position.set(cx, 0.26, 0.06);
+    const kick = new THREE.Mesh(new THREE.BoxGeometry(DW - 0.22, 0.24, 0.012),
+      new THREE.MeshStandardMaterial({ color: 0x241c15, roughness: 0.5, metalness: 0.7 }));
+    kick.position.set(cx, 0.23, 0.047);
     pivot.add(bar, barL, barR, kick);
 
     L.group.add(pivot);
     L.frontDoors.push({ pivot, s, open: 0 });
   }
+  // stone threshold so the doors do not look like they float
+  L.box(3.6, 0.06, 0.5, M.marbleWall, 0, 0, -38.5);
   L.doorsOpen = false;
   const cdL = { x0: -1.72, x1: -0.01, z0: -38.62, z1: -38.38 };
   const cdR = { x0: 0.01, x1: 1.72, z0: -38.62, z1: -38.38 };
@@ -796,8 +879,12 @@ export function buildLobby(M, rig) {
   L.box(W, 0.3, 0.4, M.marbleWall, 0, H - 0.3, z0);
 
   // walls
-  L.box(W, H, 0.5, M.marbleWall, 0, 0, z1, { solid: false });
-  L.collider(-W / 2, W / 2, z1 - 0.4, z1 + 0.4);
+  // front wall, split around the entrance doorway
+  L.box(W / 2 - 1.8, H, 0.5, M.marbleWall, -7.4, 0, z1, { solid: false });
+  L.box(W / 2 - 1.8, H, 0.5, M.marbleWall, 7.4, 0, z1, { solid: false });
+  L.box(3.6, H - 3.1, 0.5, M.marbleWall, 0, 3.1, z1, { solid: false });
+  L.collider(-W / 2, -1.8, z1 - 0.4, z1 + 0.4);
+  L.collider(1.8, W / 2, z1 - 0.4, z1 + 0.4);
   L.box(W, H, 0.5, M.wallpaper, 0, 0, z0);
   L.collider(-W / 2, W / 2, z0 - 0.4, z0 + 0.4);
   L.box(0.5, H, D, M.wallpaper, -W / 2, 0, cz);
@@ -882,7 +969,7 @@ export function buildLobby(M, rig) {
   rig.add(coolRim, 26, { flicker: 0.18, speed: 3.2 });
 
   // manager: tall, still, wrong
-  const mgr = makeEntity(1.15);
+  const mgr = makePerson({ suit: 0x1b2230, shirt: 0xe6e0d2, tie: 0x5e1a1a, skin: 0xc09070, hair: 0x241c16, scale: 1.0 });
   mgr.position.set(0, 0, deskZ - 1.35);
   L.group.add(mgr);
   L.manager = mgr;
@@ -1044,28 +1131,35 @@ export function buildLobby(M, rig) {
   }
 
   // the key
+  // a velvet tray, so there is something to see the key against
+  L.box(0.62, 0.03, 0.44, new THREE.MeshStandardMaterial({ color: 0x3a0d12, roughness: 0.95 }), 0.9, 1.16, deskZ - 0.2);
   const keyG = new THREE.Group();
-  const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.16), M.brass);
-  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.009, 6, 12), M.brass);
-  bow.position.z = -0.09;
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.3), M.brass);
+  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.017, 8, 14), M.brass);
+  bow.position.z = -0.17;
   bow.rotation.x = Math.PI / 2;
-  const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.015, 0.02), M.brass);
-  tooth.position.set(0.02, 0, 0.07);
+  const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.028, 0.035), M.brass);
+  tooth.position.set(0.04, 0, 0.13);
   // invisible hitbox: a 10 cm key is far too small to aim at, especially on a phone
   const keyHit = new THREE.Mesh(
     new THREE.SphereGeometry(0.26, 8, 6),
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
   );
   keyG.add(shaft, bow, tooth, keyHit);
-  keyG.position.set(0.9, 1.26, deskZ - 0.2);
+  L.keyHome = new THREE.Vector3(0.9, 1.24, deskZ - 0.2);
+  L.keyHand = new THREE.Vector3(0.32, 1.16, deskZ - 1.15);
+  keyG.position.copy(L.keyHand);
   keyG.rotation.y = 0.6;
+  keyG.visible = false;          // he has it in his hand until he puts it down
+  L.keyDrop = 0;
   L.group.add(keyG);
   const keyLight = new THREE.PointLight(0xffd9a0, 2.2, 2.4, 2);
   keyLight.position.copy(keyG.position);
   keyLight.position.y += 0.12;
   L.group.add(keyLight);
   L.key = keyG;
-  L.interact(keyG, 'Take key', () => L.onKey && L.onKey(), 3.4);
+  L.startKeyDrop = () => { L.key.visible = true; if (L.keyDrop === 0) L.keyDrop = 0.001; };
+  L.interact(keyG, 'Take the key', () => L.onKey && L.onKey(), 3.4);
 
   // lift call panel — stands proud of the wainscot so the ray can actually reach it
   const panel = L.box(0.09, 0.62, 0.42, M.metal, elevX - 0.36, 1.05, -28.6);
@@ -1096,6 +1190,18 @@ export function buildLobby(M, rig) {
 
   L.onUpdate((dt, t, camPos) => {
     animateDust(dust, t);
+    // the manager sets the key down
+    if (L.key && L.keyDrop > 0 && L.keyDrop < 1) {
+      L.keyDrop = Math.min(1, L.keyDrop + dt * 0.7);
+      const k = L.keyDrop;
+      const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      L.key.position.set(
+        L.keyHand.x + (L.keyHome.x - L.keyHand.x) * e,
+        L.keyHand.y + (L.keyHome.y - L.keyHand.y) * e + Math.sin(e * Math.PI) * 0.05,
+        L.keyHand.z + (L.keyHome.z - L.keyHand.z) * e
+      );
+      L.key.rotation.y = 0.6 + e * 1.4;
+    }
     // Two planar mirrors in one scene make each other render recursively, which
     // is ruinous. Only ever one is live: the lift's panel once you are inside it.
     if (L.mirror && L.liftMirror) {
@@ -1104,15 +1210,15 @@ export function buildLobby(M, rig) {
       L.mirror.visible = !!L.reflOn && !inCar;
     }
     // the manager watches you
-    if (L.manager.visible && camPos) {
-      const dx = camPos.x - L.manager.position.x;
-      const dz = camPos.z - L.manager.position.z;
-      const want = Math.atan2(dx, dz);
-      const cur = L.manager.rotation.y;
-      let diff = ((want - cur + Math.PI) % (Math.PI * 2)) - Math.PI;
-      L.manager.rotation.y = cur + diff * Math.min(1, dt * 1.6);
+    const cp = camPos ? { x: camPos.x, z: camPos.z - L.group.position.z } : null;
+    if (L.manager.visible && cp && L.manager.userData.head) {
+      const dx = cp.x - L.manager.position.x;
+      const dz = cp.z - L.manager.position.z;
+      const h = L.manager.userData.head;
+      let diff = ((Math.atan2(dx, dz) - h.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
+      h.rotation.y = Math.max(-0.9, Math.min(0.9, h.rotation.y + diff * Math.min(1, dt * 1.5)));
     }
-    twitchEntity(L.manager, t, 0.35);
+    idlePerson(L.manager, t, 1);
     chand.rotation.y = Math.sin(t * 0.4) * 0.05;
     chand.position.x = Math.sin(t * 0.6) * 0.05;
     const eo = L.elevator.open;
