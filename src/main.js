@@ -10,18 +10,27 @@ import * as T from './textures.js';
 import * as W from './world.js';
 import { HorrorAudio, SOUND_SLOTS } from './audio.js';
 
-const BUILD = 'v1.1.0 · ' + __BUILDTIME__;
+const BUILD = 'v1.2.0 · ' + __BUILDTIME__;
 const PARAMS = new URLSearchParams(location.search);
 const AUTO = PARAMS.has('auto');
 const START_CHAPTER = PARAMS.get('chapter') || 'road';
 
+/* ------------------------------------------------------------ device profile */
+
+// Touch UI appears only when the device's primary pointer is a finger.
+// Force it either way with ?touch=1 / ?pc=1 (useful for testing).
+const TOUCH = PARAMS.has('pc') ? false
+  : PARAMS.has('touch') ? PARAMS.get('touch') !== '0'
+  : (matchMedia('(any-pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches);
+if (TOUCH) document.documentElement.classList.add('touch');
+
 /* ------------------------------------------------------------------ render */
 
 const canvas = document.getElementById('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !TOUCH, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, TOUCH ? 1.3 : 1.75));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !TOUCH;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
@@ -31,7 +40,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x05070b);
 scene.fog = new THREE.FogExp2(0x05070b, 0.03);
 
-const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 400);
+const camera = new THREE.PerspectiveCamera(TOUCH ? 80 : 72, window.innerWidth / window.innerHeight, 0.06, 400);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
@@ -41,7 +50,7 @@ scene.environment = env;
 // flashlight
 const flash = new THREE.SpotLight(0xffe6c4, 34, 26, 0.44, 0.62, 1.4);
 flash.position.set(0.12, -0.12, 0);
-flash.castShadow = true;
+flash.castShadow = !TOUCH;
 flash.shadow.mapSize.set(1024, 1024);
 flash.shadow.camera.near = 0.1;
 flash.shadow.camera.far = 26;
@@ -122,6 +131,11 @@ const audio = new HorrorAudio();
 
 /* ------------------------------------------------------------------- world */
 
+// phones get a cheaper frame: no shadow maps, smaller reflection targets, fewer particles
+W.setQuality(TOUCH
+  ? { refl: 384, reflRoom: 256, particles: 0.45 }
+  : { refl: 1024, reflRoom: 512, particles: 1 });
+
 const M = W.createMaterials(renderer);
 const rigs = {};
 function build(name) {
@@ -182,6 +196,96 @@ const ui = {
 };
 ui.stamp.textContent = BUILD;
 
+/* --------------------------------------------------------------- touch input */
+
+const touchUI = {
+  stick: document.getElementById('stick'),
+  knob: document.getElementById('stickKnob'),
+  btnE: document.getElementById('btnE'),
+  btnF: document.getElementById('btnF'),
+  btnP: document.getElementById('btnP'),
+};
+const stick = { id: null, x: 0, y: 0, mag: 0, cx: 0, cy: 0, r: 52 };
+let lookId = null;
+let lookPrev = { x: 0, y: 0 };
+
+function stickTo(cx, cy) {
+  const dx = cx - stick.cx;
+  const dy = cy - stick.cy;
+  const len = Math.hypot(dx, dy) || 1;
+  const cl = Math.min(len, stick.r);
+  const nx = (dx / len) * cl;
+  const ny = (dy / len) * cl;
+  touchUI.knob.style.transform = `translate(${nx.toFixed(1)}px, ${ny.toFixed(1)}px)`;
+  stick.x = nx / stick.r;
+  stick.y = ny / stick.r;
+  stick.mag = Math.min(1, len / stick.r);
+}
+
+if (TOUCH) {
+  touchUI.stick.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const r = touchUI.stick.getBoundingClientRect();
+    stick.cx = r.left + r.width / 2;
+    stick.cy = r.top + r.height / 2;
+    stick.id = e.pointerId;
+    try { touchUI.stick.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
+    stickTo(e.clientX, e.clientY);
+  });
+  touchUI.stick.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== stick.id) return;
+    e.preventDefault();
+    stickTo(e.clientX, e.clientY);
+  });
+  const releaseStick = (e) => {
+    if (e.pointerId !== stick.id) return;
+    stick.id = null;
+    stick.x = stick.y = stick.mag = 0;
+    touchUI.knob.style.transform = 'translate(0px, 0px)';
+  };
+  touchUI.stick.addEventListener('pointerup', releaseStick);
+  touchUI.stick.addEventListener('pointercancel', releaseStick);
+
+  // drag anywhere else on the canvas to look around
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.target !== canvas) return;
+    lookId = e.pointerId;
+    lookPrev = { x: e.clientX, y: e.clientY };
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== lookId) return;
+    const dx = e.clientX - lookPrev.x;
+    const dy = e.clientY - lookPrev.y;
+    lookPrev = { x: e.clientX, y: e.clientY };
+    player.yaw -= dx * 0.0052;
+    player.pitch -= dy * 0.0052;
+    player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch));
+  });
+  const releaseLook = (e) => { if (e.pointerId === lookId) lookId = null; };
+  canvas.addEventListener('pointerup', releaseLook);
+  canvas.addEventListener('pointercancel', releaseLook);
+
+  touchUI.btnF.addEventListener('click', () => {
+    flashOn = !flashOn;
+    touchUI.btnF.classList.toggle('on', flashOn);
+  });
+  touchUI.btnP.addEventListener('click', () => ui.pause.classList.toggle('show'));
+  ui.pause.addEventListener('click', () => ui.pause.classList.remove('show'));
+  touchUI.btnE.addEventListener('click', () => {
+    if (chapter === 'road') { if (window.__skipRoad) window.__skipRoad(); }
+    else if (hovered && hovered.userData.interact) hovered.userData.interact.cb();
+  });
+
+  document.querySelector('.keys').innerHTML = [
+    '<div><b>Left stick</b> move</div>',
+    '<div><b>Drag screen</b> look</div>',
+    '<div><b>Push to the rim</b> run</div>',
+    '<div><b>Light</b> torch</div>',
+  ].join('');
+  document.getElementById('pauseHint').textContent = 'tap anywhere to resume';
+}
+
 /* ------------------------------------------------------------------ helpers */
 
 let fadeState = null;
@@ -230,22 +334,39 @@ ray.far = 4.2;
 const centre = new THREE.Vector2(0, 0);
 let hovered = null;
 
+function syncTouch() {
+  if (!TOUCH) return;
+  let label = '';
+  if (chapter === 'road') label = 'PULL OVER';
+  else if (hovered) label = hovered.userData.interact.label;
+  touchUI.btnE.textContent = label;
+  touchUI.btnE.style.display = label ? 'flex' : 'none';
+}
+
 function updateInteract() {
   hovered = null;
-  if (!cur || chapter === 'road') { prompt(''); return; }
+  if (!cur || chapter === 'road') {
+    prompt('');
+    syncTouch();
+    return;
+  }
   const cands = cur.interactables.filter((o) => o.visible && o.parent && o.parent.visible);
   ray.setFromCamera(centre, camera);
-  const hits = ray.intersectObjects(cands, false);
+  // recursive: some interactables are Groups (the key, the door), so the hit
+  // lands on a child mesh — walk back up to the object that owns the callback
+  const hits = ray.intersectObjects(cands, true);
+  let text = '';
   if (hits.length) {
-    const o = hits[0].object;
-    const info = o.userData.interact;
+    let o = hits[0].object;
+    while (o && !o.userData.interact) o = o.parent;
+    const info = o && o.userData.interact;
     if (info && hits[0].distance < info.dist) {
       hovered = o;
-      prompt('[E]  ' + info.label);
-      return;
+      text = TOUCH ? '' : '[E]  ' + info.label;
     }
   }
-  prompt('');
+  prompt(text);
+  syncTouch();
 }
 
 /* ------------------------------------------------------------------ physics */
@@ -583,6 +704,7 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 
 canvas.addEventListener('mousedown', (e) => {
+  if (TOUCH) return;
   if (!locked) {
     canvas.requestPointerLock?.();
     dragging = true;
@@ -591,6 +713,7 @@ canvas.addEventListener('mousedown', (e) => {
 addEventListener('mouseup', () => { dragging = false; });
 
 addEventListener('mousemove', (e) => {
+  if (TOUCH) return;
   if (!locked && !dragging) return;
   const s = 0.0022;
   player.yaw -= e.movementX * s;
@@ -606,6 +729,7 @@ document.addEventListener('pointerlockchange', () => {
 
 addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
+  camera.fov = TOUCH ? 80 : 72;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   composer.setSize(window.innerWidth, window.innerHeight);
@@ -648,9 +772,16 @@ function frame(now) {
       if (keys.KeyS || keys.ArrowDown) wish.sub(fwd);
       if (keys.KeyD || keys.ArrowRight) wish.add(right);
       if (keys.KeyA || keys.ArrowLeft) wish.sub(right);
-      player.sprint = !!(keys.ShiftLeft || keys.ShiftRight);
+      if (stick.mag > 0.06) {
+        wish.addScaledVector(fwd, -stick.y).addScaledVector(right, stick.x);
+      }
+      player.sprint = !!(keys.ShiftLeft || keys.ShiftRight) || stick.mag > 0.86;
       const target = player.sprint ? 5.6 : 3.0;
-      if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(target);
+      if (wish.lengthSq() > 1e-6) {
+        // analogue on touch: speed follows how far the stick is pushed
+        const analog = stick.mag > 0.06 ? Math.min(1, stick.mag) : 1;
+        wish.normalize().multiplyScalar(target * analog);
+      }
       player.vel.lerp(wish, Math.min(1, dt * 11));
       player.pos.addScaledVector(player.vel, dt);
       collide(player.pos, player.radius);
@@ -780,7 +911,15 @@ async function startGame() {
   ui.start.classList.remove('show');
   audio.init().catch((e) => console.warn('audio init failed', e));
   loadOptionalSounds();          // never blocks the first frame
-  canvas.requestPointerLock?.();
+  if (TOUCH) {
+    try {
+      const p = document.documentElement.requestFullscreen?.();
+      if (p && p.catch) p.catch(() => {});
+    } catch (e) { /* fullscreen refused — not fatal */ }
+    touchUI.btnF.classList.toggle('on', flashOn);
+  } else {
+    canvas.requestPointerLock?.();
+  }
   enter(START_CHAPTER);
   requestAnimationFrame(frame);
 }

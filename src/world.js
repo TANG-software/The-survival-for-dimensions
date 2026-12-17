@@ -5,6 +5,10 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 
 /* ------------------------------------------------------------------ shared */
 
+/** Quality knobs, set by main.js before the levels are built. */
+export const Q = { refl: 1024, reflRoom: 512, particles: 1 };
+export function setQuality(o) { Object.assign(Q, o); }
+
 export function createMaterials(renderer) {
   const std = (o) => new THREE.MeshStandardMaterial(o);
   const M = {};
@@ -123,6 +127,7 @@ class Level {
 /* ------------------------------------------------------------------- props */
 
 export function makeDust(count = 500, spread = 20, height = 4, size = 0.035) {
+  count = Math.max(60, Math.round(count * Q.particles));
   const g = new THREE.BufferGeometry();
   const p = new Float32Array(count * 3);
   const seed = new Float32Array(count);
@@ -669,7 +674,7 @@ export function buildLobby(M, rig) {
 
   // floor: mirror + marble overlay = polished stone with real reflections
   const mirror = new Reflector(new THREE.PlaneGeometry(W, D), {
-    clipBias: 0.003, textureWidth: 1024, textureHeight: 1024, color: 0x53535e,
+    clipBias: 0.003, textureWidth: Q.refl, textureHeight: Q.refl, color: 0x53535e,
   });
   mirror.rotation.x = -Math.PI / 2;
   mirror.position.set(0, 0.005, cz);
@@ -848,7 +853,12 @@ export function buildLobby(M, rig) {
   bow.rotation.x = Math.PI / 2;
   const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.015, 0.02), M.brass);
   tooth.position.set(0.02, 0, 0.07);
-  keyG.add(shaft, bow, tooth);
+  // invisible hitbox: a 10 cm key is far too small to aim at, especially on a phone
+  const keyHit = new THREE.Mesh(
+    new THREE.SphereGeometry(0.26, 8, 6),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  keyG.add(shaft, bow, tooth, keyHit);
   keyG.position.set(0.9, 1.26, deskZ - 0.2);
   keyG.rotation.y = 0.6;
   L.group.add(keyG);
@@ -1026,7 +1036,12 @@ export function buildCorridor(M, rig) {
   const p104 = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.16), new THREE.MeshBasicMaterial({ map: T.doorTex(104), toneMapped: false }));
   p104.position.set(WID / 2 - 0.106, 1.72, 0);
   p104.rotation.y = -Math.PI / 2;
-  d104.add(b104, p104);
+  const d104hit = new THREE.Mesh(
+    new THREE.BoxGeometry(0.4, 2.2, 1.1),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  d104hit.position.set(WID / 2 - 0.1, 1.05, 0);
+  d104.add(b104, p104, d104hit);
   d104.position.set(0, 0, -3.2);
   d104.visible = false;
   L.group.add(d104);
@@ -1121,7 +1136,7 @@ export function buildRoom(M, rig) {
 
   // mirror (real reflection) on the back wall
   const mir = new Reflector(new THREE.PlaneGeometry(1.3, 1.7), {
-    clipBias: 0.003, textureWidth: 512, textureHeight: 512, color: 0x8a8a94,
+    clipBias: 0.003, textureWidth: Q.reflRoom, textureHeight: Q.reflRoom, color: 0x8a8a94,
   });
   mir.position.set(1.9, 1.6, -D / 2 + 0.16);
   L.group.add(mir);

@@ -22,22 +22,40 @@ no network, no install.
 
 ## 1. Run it
 
-Open **`dist/TheSurvivalForDimensions.html`** in a desktop browser (Chrome, Edge or Firefox, WebGL2).
-Double-click is enough. Click **Check in** to start — the click is required by browsers
+Open **`dist/TheSurvivalForDimensions.html`** in a browser (Chrome, Edge, Firefox or Safari,
+WebGL2). Double-click is enough. Tap **Check in** to start — that tap is required by browsers
 before audio can play.
 
 For the best first impression: full screen (F11), headphones, lights off.
 
-| Control | Action |
-|---|---|
-| `W A S D` | move |
-| Mouse | look (click the canvas to capture the mouse) |
-| `Shift` | run |
-| `E` | interact / skip the intro |
-| `F` | flashlight on-off |
-| `Esc` | pause |
+**On a phone** it adapts on its own: an on-screen stick and buttons appear, the frame rate
+drops to a mobile profile, and the page goes fullscreen on start. Nothing to configure.
+
+| Desktop | Touch | Action |
+|---|---|---|
+| `W A S D` | left stick | move (speed follows how far you push) |
+| Mouse | drag anywhere | look |
+| `Shift` | push the stick to the rim | run |
+| `E` | the labelled button | interact / skip the intro |
+| `F` | **light** | flashlight on-off |
+| `Esc` | **II** | pause |
 
 The demo is ~8–12 minutes if you explore, ~4 if you run.
+
+### How the mobile mode is chosen
+
+A device gets the touch UI only when its **primary pointer is a finger**
+(`any-pointer: coarse` and not `any-pointer: fine`). A touchscreen laptop with a mouse
+therefore keeps the desktop controls. You can force either mode for testing:
+
+- `?touch=1` — show touch controls on a PC
+- `?pc=1` — hide them on a tablet
+
+![Touch controls](screenshots/06-mobile.jpg)
+
+On touch the renderer also drops to a mobile profile: no shadow maps, 384²/256² reflection
+targets instead of 1024²/512², 45% of the dust particles, pixel ratio capped at 1.3 and a
+wider 80° field of view for portrait screens.
 
 ---
 
@@ -174,7 +192,8 @@ are the numbers and tricks that transfer directly:
 
 ## 6. Known limits of this demo
 
-- Desktop only. No touch controls, no mobile layout.
+- Mobile runs on a reduced profile (no dynamic shadows). Portrait works but landscape
+  is the better way to play.
 - One entity, one scare type; no combat. Your "many fights" section is not built yet.
 - The manager and the entity are placeholder silhouettes — no rigged animation, only
   procedural sway and head-turn.

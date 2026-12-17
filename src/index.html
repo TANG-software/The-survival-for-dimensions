@@ -69,6 +69,38 @@
   #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 31; }
 
   #meta { position: absolute; right: 22px; bottom: 18px; text-align: right; font-size: 11px; letter-spacing: .12em; color: #4d4a44; }
+
+  /* ---------- touch controls (shown only on touch devices) ---------- */
+  #touch { position: fixed; inset: 0; z-index: 12; display: none; pointer-events: none; }
+  html.touch #touch { display: block; }
+  html.touch #meta { bottom: auto; top: 16px; }
+  html.touch #prompt { top: calc(50% + 46px); font-size: 13px; }
+
+  #stick {
+    position: absolute; left: 24px; bottom: 30px; width: 132px; height: 132px;
+    border-radius: 50%; border: 1px solid rgba(230,220,200,.20);
+    background: radial-gradient(circle at 50% 50%, rgba(230,220,200,.06), rgba(0,0,0,.30));
+    pointer-events: auto; touch-action: none;
+  }
+  #stickKnob {
+    position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px;
+    border-radius: 50%; background: rgba(230,220,200,.20);
+    border: 1px solid rgba(230,220,200,.34);
+  }
+  #tbtns {
+    position: absolute; right: 22px; bottom: 30px; display: flex; flex-direction: column;
+    align-items: flex-end; gap: 12px;
+  }
+  .tbtn {
+    pointer-events: auto; touch-action: none; font-family: var(--serif); color: #e8dfcd;
+    background: rgba(10,10,12,.55); border: 1px solid rgba(230,220,200,.30);
+    border-radius: 50%; width: 60px; height: 60px; font-size: 10px; letter-spacing: .12em;
+    text-transform: uppercase; display: flex; align-items: center; justify-content: center;
+    -webkit-tap-highlight-color: transparent; user-select: none;
+  }
+  .tbtn:active, .tbtn.on { background: rgba(184,52,42,.38); border-color: var(--blood); }
+  #btnE { width: auto; min-width: 148px; height: 60px; border-radius: 30px; padding: 0 24px; display: none; font-size: 12px; }
+  #trow { display: flex; gap: 12px; }
   #fps { color: #3d3a35; }
   #stamp { color: #33312d; }
 
@@ -105,6 +137,11 @@
     color: #5f5a51; text-transform: uppercase;
   }
   .keys b { color: #a39a89; font-weight: 400; }
+  .keys > div { min-width: 0; }
+  html.touch .keys {
+    width: 100%; max-width: 420px; grid-template-columns: 1fr 1fr;
+    font-size: 10px; letter-spacing: .1em; gap: 10px 16px;
+  }
 
   #end h2 { font-size: clamp(28px, 5vw, 60px); letter-spacing: .28em; font-weight: 400; margin: 0 0 20px; text-indent: .28em; }
   #end p { color: #8e8779; max-width: 560px; line-height: 1.8; font-size: 15px; }
@@ -128,6 +165,17 @@
   <div id="sub"><span id="who"></span><span id="line"></span></div>
   <div id="card"></div>
   <div id="meta"><div id="fps"></div><div id="stamp"></div></div>
+</div>
+
+<div id="touch">
+  <div id="stick"><div id="stickKnob"></div></div>
+  <div id="tbtns">
+    <button class="tbtn" id="btnE"></button>
+    <div id="trow">
+      <button class="tbtn" id="btnF">light</button>
+      <button class="tbtn" id="btnP">II</button>
+    </div>
+  </div>
 </div>
 
 <div id="fade"></div>
@@ -161,7 +209,7 @@
 <div id="pause" class="screen">
   <div class="box">
     <h3>PAUSED</h3>
-    <p>click the window to resume</p>
+    <p id="pauseHint">click the window to resume</p>
   </div>
 </div>
 
