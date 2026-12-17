@@ -424,3 +424,36 @@ export function rainGlass(rx = 2, ry = 2) {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+
+/** Lift button panel: 12 floors in two columns, drawn once. */
+export function liftPanel() {
+  const W = 256, H = 640;
+  const [c, x] = cvs(W, H);
+  x.fillStyle = '#14161a';
+  x.fillRect(0, 0, W, H);
+  x.strokeStyle = 'rgba(180,190,205,0.25)';
+  x.lineWidth = 3;
+  x.strokeRect(8, 8, W - 16, H - 16);
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  for (let n = 1; n <= 12; n++) {
+    const col = n <= 6 ? 0 : 1;
+    const row = (n - 1) % 6;
+    const cx = col === 0 ? 76 : 180;
+    const cy = 62 + row * 103;
+    x.beginPath();
+    x.arc(cx, cy, 34, 0, Math.PI * 2);
+    x.fillStyle = '#0a0b0e';
+    x.fill();
+    x.strokeStyle = 'rgba(255,180,90,0.55)';
+    x.lineWidth = 2.5;
+    x.stroke();
+    x.fillStyle = '#ffc079';
+    x.font = 'bold 34px monospace';
+    x.fillText(String(n), cx, cy + 1);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}

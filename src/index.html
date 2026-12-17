@@ -88,7 +88,8 @@
     width: min(460px, 88vw); text-align: left;
   }
   #settings h3 { letter-spacing: .36em; font-weight: 400; font-size: 14px; margin: 0 0 26px; text-indent: .36em; text-align: center; }
-  #settings .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 10px; }
+  #settings .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; flex-wrap: wrap; }
+  html.touch #settings .opts button { padding: 6px 9px; font-size: 10px; letter-spacing: .06em; }
   #settings .row > span { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: #8e8779; }
   #settings .opts { display: flex; gap: 6px; }
   #settings .opts button {
@@ -256,6 +257,15 @@
       </div>
     </div>
     <p class="hint" id="qHint">Full reflections and shadows</p>
+    <div class="row"><span>Reflections</span>
+      <div class="opts">
+        <button data-r="off">Off</button>
+        <button data-r="low">Low</button>
+        <button data-r="medium">Med</button>
+        <button data-r="high">High</button>
+      </div>
+    </div>
+    <p class="hint" id="rHint">Mirrors at 1024 px. Lower is faster.</p>
     <div class="row"><span>On-screen controls</span>
       <div class="opts">
         <button data-t="0">Off</button>

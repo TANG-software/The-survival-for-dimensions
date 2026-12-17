@@ -38,7 +38,7 @@ Nothing to configure.
 | `W A S D` | left stick | move (speed follows how far you push) |
 | Mouse | drag anywhere | look |
 | `Shift` | push the stick to the rim | run |
-| `E` | the labelled button | interact / skip the intro |
+| `E` | the labelled button | interact: open doors, take the key, call the lift, pick a floor |
 | `F` | **light** | flashlight on-off |
 | `Esc` | **II** | pause |
 
@@ -48,10 +48,13 @@ The demo is ~8–12 minutes if you explore, ~4 if you run.
 
 The **settings** button (top right, in game) opens two options, both remembered between visits:
 
-- **Graphics — Low / Medium / High.** Low removes the planar reflections completely (the
-  marble floor goes matte), turns off shadows and bloom, and caps the pixel ratio: the
-  fastest possible frame. Medium keeps the reflections at half resolution plus bloom. High
-  is the full look — 1024²/512² mirrors, shadow maps, bloom. Switching is instant.
+- **Graphics — Low / Medium / High.** Low turns off shadows and bloom and caps the pixel
+  ratio: the fastest possible frame. Medium keeps bloom. High is the full look — shadow
+  maps and full resolution.
+- **Reflections — Off / Low / Med / High.** Its own control, because mirrors are the most
+  expensive thing in the scene. Off removes them entirely (the marble floor becomes matte
+  stone); Low/Med/High run the planar mirrors at 256/512/1024 px. Applies to the lobby
+  floor, the room mirror and the mirror inside the lift.
 - **On-screen controls — Off / On.** Shows or hides the stick and buttons on any device,
   so a PC player can switch them on and a phone player can switch them off.
 
@@ -87,9 +90,15 @@ mirror the entrance.
 **III. The lobby** — **real planar reflections**: the floor is a mirror render target with
 a semi-transparent marble layer over it, so you see the chandelier and the wall sconces
 reflected in polished stone. The manager behind the desk turns his head to follow you
-and is not there any more once you take the key. Elevator doors open on a groan.
+and is not there any more once you take the key.
 
-**IV. The seventh floor (the loop)** — the centrepiece. A 54 m corridor with 28 doors.
+The lift is a real car behind a doorway: sliding doors, a floor display above them that
+counts and shows the direction, twelve selectable floor buttons, and a polished interior
+with its own working mirror. Pick any floor; the car travels, the display counts, the
+doors open.
+
+**IV. The seventh floor (the loop)** — the centrepiece. A 54 m corridor with 28 full
+doors (casing, recessed panels, brass handle, number plate).
 Walk to the end and you are back at the start; the room numbers change, lights die in
 batches, and the thing at the far end gets closer every time. On the fourth pass the
 door marked 104 appears and it starts walking.
@@ -207,6 +216,8 @@ are the numbers and tricks that transfer directly:
 
 - Mobile runs on a reduced profile (no dynamic shadows) and is meant for landscape.
 - One entity, one scare type; no combat. Your "many fights" section is not built yet.
+- Floors other than seven are the same corridor with that floor's numbers; only floor 7
+  runs the loop and the chase.
 - The manager and the entity are placeholder silhouettes — no rigged animation, only
   procedural sway and head-turn.
 - No save, no settings menu, no subtitles in other languages.

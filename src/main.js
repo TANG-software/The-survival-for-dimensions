@@ -10,7 +10,7 @@ import * as T from './textures.js';
 import * as W from './world.js';
 import { HorrorAudio, SOUND_SLOTS } from './audio.js';
 
-const BUILD = 'v1.4.0 · ' + __BUILDTIME__;
+const BUILD = 'v1.5.0 · ' + __BUILDTIME__;
 const PARAMS = new URLSearchParams(location.search);
 const AUTO = PARAMS.has('auto');
 const START_CHAPTER = PARAMS.get('chapter') || 'road';
@@ -303,30 +303,49 @@ const QUALITY = {
 };
 let qualityName = 'high';
 
+const REFLECT = { off: 0, low: 256, medium: 512, high: 1024 };
+let reflectName = 'high';
+
+function applyReflections(name, save = true) {
+  reflectName = REFLECT[name] !== undefined ? name : 'high';
+  const base = REFLECT[reflectName];
+  const on = base > 0;
+  const mirrors = [
+    [levels.lobby && levels.lobby.mirror, base],
+    [levels.room && levels.room.mirror, Math.max(128, Math.round(base / 2))],
+    [levels.lobby && levels.lobby.liftMirror, Math.max(128, Math.round(base / 2))],
+  ];
+  for (const [m, size] of mirrors) {
+    if (!m) continue;
+    m.visible = on;
+    if (on) m.getRenderTarget().setSize(size, size);
+  }
+  if (levels.lobby) levels.lobby.reflOn = on;
+  if (levels.lobby && levels.lobby.floorOverlay) {
+    levels.lobby.floorOverlay.material.opacity = on ? 0.5 : 1.0;
+  }
+  if (save) { try { localStorage.setItem('tsfd.reflect', reflectName); } catch (e) { /* private mode */ } }
+  syncSettingsUI();
+}
+
 function syncSettingsUI() {
   document.querySelectorAll('#settings [data-q]').forEach((b) => b.classList.toggle('on', b.dataset.q === qualityName));
+  document.querySelectorAll('#settings [data-r]').forEach((b) => b.classList.toggle('on', b.dataset.r === reflectName));
   document.querySelectorAll('#settings [data-t]').forEach((b) => b.classList.toggle('on', (b.dataset.t === '1') === touchUIOn));
   const h = document.getElementById('qHint');
   if (h) h.textContent = QUALITY[qualityName].label;
+  const rh = document.getElementById('rHint');
+  if (rh) {
+    rh.textContent = reflectName === 'off'
+      ? 'No mirrors at all. The floor is matte stone.'
+      : 'Mirrors at ' + REFLECT[reflectName] + ' px. Lower is faster.';
+  }
 }
 
 function applyQuality(name, save = true) {
   qualityName = QUALITY[name] ? name : 'high';
   const q = QUALITY[qualityName];
-  // reflections: resize the planar mirrors, or drop them and make the floor opaque
-  for (const key of ['lobby', 'room']) {
-    const L = levels[key];
-    if (!L || !L.mirror) continue;
-    const on = q.refl > 0;
-    L.mirror.visible = on;
-    if (on) {
-      const size = key === 'room' ? (q.reflRoom || 256) : q.refl;
-      L.mirror.getRenderTarget().setSize(size, size);
-    }
-  }
-  if (levels.lobby && levels.lobby.floorOverlay) {
-    levels.lobby.floorOverlay.material.opacity = q.refl > 0 ? 0.5 : 1.0;
-  }
+  applyReflections(reflectName, false);
   if (renderer.shadowMap.enabled !== q.shadows) {
     renderer.shadowMap.enabled = q.shadows;
     scene.traverse((o) => {
@@ -367,19 +386,25 @@ function closeSettings() {
 document.getElementById('gear').addEventListener('click', (e) => { e.stopPropagation(); openSettings(); });
 document.getElementById('closeSettings').addEventListener('click', closeSettings);
 document.querySelectorAll('#settings [data-q]').forEach((b) => b.addEventListener('click', () => applyQuality(b.dataset.q)));
+document.querySelectorAll('#settings [data-r]').forEach((b) => b.addEventListener('click', () => applyReflections(b.dataset.r)));
 document.querySelectorAll('#settings [data-t]').forEach((b) => b.addEventListener('click', () => setTouchUI(b.dataset.t === '1')));
 
 (function restoreSettings() {
   let q = TOUCH ? 'medium' : 'high';
+  let r = TOUCH ? 'medium' : 'high';
   let controls = TOUCH;
   try {
     const st = localStorage.getItem('tsfd.touch');
     if (st !== null) controls = st === '1';
     const sq = localStorage.getItem('tsfd.quality');
     if (sq && QUALITY[sq]) q = sq;
+    const sr = localStorage.getItem('tsfd.reflect');
+    if (sr && REFLECT[sr] !== undefined) r = sr;
   } catch (e) { /* private mode: keep defaults */ }
   setTouchUI(controls, false);   // always sets the html.touch class
+  reflectName = r;
   applyQuality(q, false);
+  applyReflections(r, false);
 })();
 
 /* ------------------------------------------------------------------ helpers */
@@ -471,6 +496,7 @@ function collide(p, r) {
   if (!cur) return;
   for (let pass = 0; pass < 2; pass++) {
     for (const c of cur.colliders) {
+      if (c.off) continue;
       const cx = Math.max(c.x0, Math.min(p.x, c.x1));
       const cz = Math.max(c.z0, Math.min(p.z, c.z1));
       const dx = p.x - cx, dz = p.z - cz;
@@ -581,7 +607,19 @@ function scriptExterior() {
   fadeTo(1, 0.01);
   fadeTo(0, 1.2);
   story.at(1.5, () => say('It has been open since 1961. It has never once been full.'));
-  story.at(6.5, () => say("The door's already open. Of course it is.", 'YOU'));
+  story.at(6.5, () => say('The doors are shut. They were open a second ago.', 'YOU'));
+  const X = levels.exterior;
+  X.doorsOpen = false;
+  X.doorCols.forEach((c) => { c.off = false; });
+  X.onFrontDoor = () => {
+    if (chapter !== 'exterior') return;
+    X.doorsOpen = !X.doorsOpen;
+    X.doorCols.forEach((c) => { c.off = X.doorsOpen; });
+    if (X.doorHit) X.doorHit.userData.interact.label = X.doorsOpen ? 'Close the doors' : 'Open the doors';
+    audio.creak(0.85);
+    if (X.doorsOpen) { objective('Go inside'); say('They swing in on their own weight.'); }
+    else { objective('Open the doors'); audio.doorSlam(0.5); }
+  };
   levels.exterior.onEnterHotel = () => {
     if (chapter !== 'exterior') return;
     audio.creak(0.7);
@@ -626,30 +664,65 @@ function scriptLobby() {
     setTimeout(() => { if (chapter === 'lobby') blackout(); }, 3200);
   };
 
-  L.onElevator = () => {
-    if (chapter !== 'lobby') return;
-    if (L.elevator.open > 0.5 || L.elevator.opening) return;
-    L.elevator.opening = true;
-    audio.chime(0.7);
-    audio.creak(0.8);
+  const setDoors = (target, ms, done) => {
+    const from = L.elevator.open;
     const t0 = performance.now();
     const anim = () => {
-      const k = Math.min(1, (performance.now() - t0) / 2200);
-      L.elevator.open = k;
+      const k = Math.min(1, (performance.now() - t0) / ms);
+      L.elevator.open = from + (target - from) * k;
       if (k < 1) requestAnimationFrame(anim);
-      else { L.elevator.opening = false; objective('Step into the lift'); }
+      else if (done) done();
     };
     anim();
   };
 
-  // stepping into the lift
-  L.trigger(10.4, 13.2, -31.6, -28.4, () => {
-    if (chapter !== 'lobby' || L.elevator.open < 0.8) return;
-    L.triggered = true;
-    audio.elevatorDing && audio.elevatorDing();
-    fadeTo(1, 1.2, () => { enter('corridor'); fadeTo(0, 1.2); });
-    setTimeout(() => { if (chapter === 'corridor') card('SEVENTH FLOOR', 2600); }, 1400);
-  });
+  L.onElevator = () => {
+    if (chapter !== 'lobby') return;
+    if (L.elevator.open > 0.05 || L.elevator.opening || L.elevator.busy) return;
+    L.elevator.opening = true;
+    audio.chime(0.7);
+    audio.creak(0.8);
+    setDoors(1, 2000, () => {
+      L.elevator.opening = false;
+      objective('Step in and pick a floor');
+    });
+  };
+
+  // pick any of the twelve floors
+  L.onFloor = (n) => {
+    if (chapter !== 'lobby' || L.elevator.busy) return;
+    L.elevator.busy = true;
+    objective('Floor ' + n);
+    audio.chime(0.55);
+    setDoors(0, 900, () => {
+      let cur = L.elevator.floor;
+      const dir = Math.sign(n - cur) || 1;
+      L.setDisplay(cur, dir);
+      const step = () => {
+        if (cur === n) {
+          L.setDisplay(n, 0);
+          L.elevator.floor = n;
+          audio.chime(0.7);
+          setTimeout(() => {
+            setDoors(1, 1100, () => {
+              fadeTo(1, 1.0, () => {
+                pendingFloor = n;
+                enter('corridor');
+                fadeTo(0, 1.2);
+              });
+            });
+          }, 380);
+          return;
+        }
+        cur += Math.sign(n - cur);
+        L.elevator.floor = cur;
+        L.setDisplay(cur, Math.sign(n - cur) || 0);
+        audio.creak(0.12);
+        setTimeout(step, 300);
+      };
+      setTimeout(step, 260);
+    });
+  };
 }
 
 /* ---- the power cut: everything dies except the lift's emergency light ---- */
@@ -683,6 +756,7 @@ function blackout() {
 let loop = 0;
 let chase = null;
 let looping = false;
+let pendingFloor = 7;
 
 function scriptCorridor() {
   const L = levels.corridor;
@@ -692,14 +766,16 @@ function scriptCorridor() {
   L.entity.visible = false;
   L.door104.visible = false;
   L.spill.intensity = 0;
-  L.setLoop(0);
+  L.onDoor104 = openRoom104;
+  const floor = pendingFloor || 7;
+  L.setFloor(floor, 0);
   // reset all lights alive
   levels.corridor.rig.items.forEach((i) => { i.dead = false; });
-  objective('Find room 104');
-  card('SEVENTH FLOOR', 2600);
+  objective(floor === 7 ? 'Find room 104' : 'Floor ' + floor);
+  card(floor === 7 ? 'SEVENTH FLOOR' : 'FLOOR ' + floor, 2600);
   fadeTo(1, 0.01);
   fadeTo(0, 1.4);
-  story.at(1.6, () => say('Seventh floor.'));
+  story.at(1.6, () => say(floor === 7 ? 'Seventh floor.' : 'Floor ' + floor + '.'));
   story.at(5.0, () => say('The carpet is newer than the rest of the hotel.'));
   story.at(9.0, () => say('Room 104. It has to be down here.', 'YOU'));
 }
@@ -713,11 +789,15 @@ function loopAgain() {
     player.pos.set(0, 0, -2);
     player.yaw = 0;
     player.vel.set(0, 0, 0);
-    L.setLoop(Math.min(loop, 3));
+    if (L.floorNo === 7) L.setLoop(Math.min(loop, 3));
     looping = false;
     fadeTo(0, 0.7);
   });
   audio.creak(0.6);
+  if (L.floorNo !== 7) {
+    if (loop === 1) say('Floor ' + L.floorNo + '. Nobody gets off here.');
+    return;
+  }
 
   const rig = L.rig;
   if (loop === 1) {
@@ -732,6 +812,10 @@ function loopAgain() {
     audio.whisper(0.9);
     say('Someone is standing at the end of the hall.');
   }
+  if (loop === 2) {
+    L.door104.visible = true;
+    L.spill.intensity = 8;
+  }
   if (loop >= 3) {
     rig.items.forEach((i, k) => { if (k % 2 === 0) i.dead = true; });
     L.entity.visible = true;
@@ -743,6 +827,16 @@ function loopAgain() {
     audio.stinger(0.9);
     chase = { active: true, speed: 2.6 };
   }
+}
+
+function openRoom104() {
+  if (chapter !== 'corridor') return;
+  audio.doorSlam(0.8);
+  audio.creak(0.6);
+  fadeTo(1, 0.9, () => {
+    enter('room');
+    fadeTo(0, 1.2);
+  });
 }
 
 function caught() {
@@ -946,7 +1040,7 @@ function frame(now) {
         if (tr.fired) continue;
         if (player.pos.x > tr.x0 && player.pos.x < tr.x1 && player.pos.z > tr.z0 && player.pos.z < tr.z1) {
           tr.fired = true;
-          tr.cb();
+          if (tr.cb() === false) tr.fired = false; // re-arm (e.g. the doors are shut)
         }
       }
     }

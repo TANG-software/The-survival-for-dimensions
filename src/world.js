@@ -562,12 +562,38 @@ export function buildExterior(M, rig) {
   for (const s of [-1, 1]) L.box(0.6, 4.4, 0.6, M.concrete, s * 5.0, 0, -36.0, { solid: true });
   for (let i = 0; i < 3; i++) L.box(9, 0.16, 1.2, M.marbleWall, 0, i * 0.16, -35.4 - i * 0.9, { solid: false });
 
-  // glass doors
+  // the front doors: solid, old, hinged — and you have to open them
+  L.frontDoors = [];
   for (const s of [-1, 1]) {
-    const d = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.0, 0.09), M.glass);
-    d.position.set(s * 0.78, 1.5, -38.5);
-    L.group.add(d);
+    const pivot = new THREE.Group();
+    pivot.position.set(s * 1.7, 0, -38.5);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(1.66, 2.95, 0.1), M.woodDark);
+    slab.position.set(-s * 0.83, 1.475, 0);
+    const glassP = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 1.35),
+      new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.16 }));
+    glassP.position.set(-s * 0.83, 2.0, 0.055);
+    const glassP2 = glassP.clone(); glassP2.position.z = -0.055; glassP2.rotation.y = Math.PI;
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.46, 8), M.brass);
+    bar.position.set(-s * 1.3, 1.18, 0.1);
+    const kick = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.2, 0.13), M.brass);
+    kick.position.set(-s * 0.83, 0.15, 0.01);
+    pivot.add(slab, glassP, glassP2, bar, kick);
+    L.group.add(pivot);
+    L.frontDoors.push({ pivot, s, open: 0 });
   }
+  L.doorsOpen = false;
+  const cdL = { x0: -1.72, x1: -0.01, z0: -38.62, z1: -38.38 };
+  const cdR = { x0: 0.01, x1: 1.72, z0: -38.62, z1: -38.38 };
+  L.colliders.push(cdL, cdR);
+  L.doorCols = [cdL, cdR];
+  const doorHit = new THREE.Mesh(
+    new THREE.BoxGeometry(3.3, 3.0, 0.7),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  doorHit.position.set(0, 1.5, -38.4);
+  L.group.add(doorHit);
+  L.doorHit = doorHit;
+  L.interact(doorHit, 'Open the doors', () => L.onFrontDoor && L.onFrontDoor(), 3.6);
   const doorLight = new THREE.PointLight(0xffc182, 26, 16, 2);
   doorLight.position.set(0, 3.2, -36.4);
   L.group.add(doorLight);
@@ -672,6 +698,14 @@ export function buildExterior(M, rig) {
 
   L.onUpdate((dt, t) => {
     animateDust(dust, t);
+    // the front doors swing on their hinges
+    if (L.frontDoors) {
+      for (const d of L.frontDoors) {
+        const target = L.doorsOpen ? 1 : 0;
+        d.open += (target - d.open) * Math.min(1, dt * 5.5);
+        d.pivot.rotation.y = -d.s * 1.35 * d.open;
+      }
+    }
     mists.forEach((m, i) => {
       m.position.x += Math.sin(t * 0.1 + i) * dt * 0.5;
       m.rotation.z += dt * 0.02;
@@ -685,7 +719,7 @@ export function buildExterior(M, rig) {
     vac.material.opacity = Math.sin(t * 7.3) * Math.sin(t * 1.7) > -0.4 ? 1 : 0.1;
   });
 
-  L.trigger(-2.2, 2.2, -38.2, -35.6, () => L.onEnterHotel && L.onEnterHotel());
+  L.trigger(-1.6, 1.6, -38.5, -37.9, () => (L.doorsOpen ? L.onEnterHotel && L.onEnterHotel() : false));
   return L;
 }
 
@@ -727,11 +761,15 @@ export function buildLobby(M, rig) {
   L.collider(-W / 2, W / 2, z0 - 0.4, z0 + 0.4);
   L.box(0.5, H, D, M.wallpaper, -W / 2, 0, cz);
   L.collider(-W / 2 - 0.4, -W / 2 + 0.4, z0, z1);
-  L.box(0.5, H, D, M.wallpaper, W / 2, 0, cz);
-  L.collider(W / 2 - 0.4, W / 2 + 0.4, z0, z1);
+  // right wall, split to leave a lift opening at z = -31.3 .. -28.7
+  L.box(0.5, H, 12.7, M.wallpaper, W / 2, 0, -37.65);
+  L.box(0.5, H, 6.7, M.wallpaper, W / 2, 0, -25.35);
+  L.box(0.5, H - 3.3, 2.6, M.wallpaper, W / 2, 3.3, -30);   // header above the doors
+  L.collider(W / 2 - 0.4, W / 2 + 0.4, z0, -31.3);
+  L.collider(W / 2 - 0.4, W / 2 + 0.4, -28.7, z1);
 
   // wainscot
-  for (const [x, z, w, d] of [[0, z0 + 0.28, W, 0.12], [0, z1 - 0.28, W, 0.12], [-W / 2 + 0.28, cz, 0.12, D], [W / 2 - 0.28, cz, 0.12, D]]) {
+  for (const [x, z, w, d] of [[0, z0 + 0.28, W, 0.12], [0, z1 - 0.28, W, 0.12], [-W / 2 + 0.28, cz, 0.12, D], [W / 2 - 0.28, -37.65, 0.12, 12.7], [W / 2 - 0.28, -25.35, 0.12, 6.7]]) {
     L.box(w, 1.1, d, M.woodDark, x, 0, z);
   }
 
@@ -832,28 +870,98 @@ export function buildLobby(M, rig) {
   L.group.add(chand, chandLight);
   rig.add(chandLight, 280, { flicker: 0.1, speed: 2.4, always: true });
 
-  // elevator on the right wall
-  const elevX = W / 2 - 0.05;
-  const elev = new THREE.Group();
-  elev.position.set(elevX - 0.1, 0, -30);
-  elev.rotation.y = -Math.PI / 2;
-  const frameMat = M.steel;
-  const fr = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.2, 0.2), frameMat);
-  fr.position.y = 1.6;
-  elev.add(fr);
-  const doorL = new THREE.Mesh(new THREE.BoxGeometry(1.15, 3.0, 0.08), M.metal);
-  doorL.position.set(-0.58, 1.5, 0.14);
+  // ---- the lift: a real car behind a doorway, 12 floors, sliding doors
+  const elevX = W / 2 - 0.05;            // 12.95
+  const liftZ = -30;
+  const carX0 = 13.3, carX1 = 16.4, carH = 2.95;
+
+  // shaft shell — you can walk into it
+  L.box(carX1 - carX0, 0.12, 2.6, M.metal, (carX0 + carX1) / 2, -0.12, liftZ);
+  L.box(carX1 - carX0, 0.14, 2.6, M.metal, (carX0 + carX1) / 2, carH, liftZ);
+  L.box(carX1 - carX0, carH, 0.14, M.metal, (carX0 + carX1) / 2, 0, liftZ - 1.3);
+  L.box(carX1 - carX0, carH, 0.14, M.metal, (carX0 + carX1) / 2, 0, liftZ + 1.3);
+  L.box(0.14, carH, 2.6, M.metal, carX1, 0, liftZ);
+  L.collider(carX0 - 0.1, carX1, liftZ - 1.5, liftZ - 1.2);
+  L.collider(carX0 - 0.1, carX1, liftZ + 1.2, liftZ + 1.5);
+  L.collider(carX1 - 0.1, carX1 + 0.3, liftZ - 1.5, liftZ + 1.5);
+
+  // polished interior: handrail, ceiling light, carpet inlay
+  L.box(carX1 - carX0 - 0.2, 0.06, 0.07, M.brass, (carX0 + carX1) / 2, 1.02, liftZ - 1.18);
+  L.box(1.1, 0.05, 1.0, M.carpet, (carX0 + carX1) / 2, 0.005, liftZ);
+  const carLamp = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.5), M.emit(0xffe8c8, 1.5));
+  carLamp.rotation.x = Math.PI / 2;
+  carLamp.position.set((carX0 + carX1) / 2, carH - 0.06, liftZ);
+  L.group.add(carLamp);
+  const carLight = new THREE.PointLight(0xffe0b8, 17, 6, 1.7);
+  carLight.position.set((carX0 + carX1) / 2, carH - 0.3, liftZ);
+  L.group.add(carLight);
+  rig.add(carLight, 17, { flicker: 0.06, speed: 9, always: true });
+
+  // the mirror panel — a lift is mostly polished metal, so this reflects for real
+  const liftMirror = new Reflector(new THREE.PlaneGeometry(1.7, 1.9), {
+    clipBias: 0.003, textureWidth: Q.reflRoom, textureHeight: Q.reflRoom, color: 0x8d939c,
+  });
+  liftMirror.rotation.y = -Math.PI / 2;
+  liftMirror.position.set(carX1 - 0.09, 1.5, liftZ);
+  L.group.add(liftMirror);
+  L.liftMirror = liftMirror;
+
+  // floor buttons — 12 of them, every one selectable
+  const panelTex = T.liftPanel();
+  const panelMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 1.05), new THREE.MeshBasicMaterial({ map: panelTex, toneMapped: false }));
+  panelMesh.rotation.y = -Math.PI / 2;
+  panelMesh.position.set(carX1 - 0.08, 1.5, liftZ + 1.02);
+  L.group.add(panelMesh);
+  L.floorButtons = [];
+  for (let n = 1; n <= 12; n++) {
+    const col = n <= 6 ? 0 : 1;
+    const row = (n - 1) % 6;
+    const hb = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.17, 0.16),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+    );
+    hb.position.set(carX1 - 0.16, 1.5 + 0.42 - row * 0.168, liftZ + 1.02 + (col === 0 ? -0.085 : 0.085));
+    L.group.add(hb);
+    L.interact(hb, 'Floor ' + n, () => L.onFloor && L.onFloor(n), 2.4);
+    L.floorButtons.push(hb);
+  }
+
+  // door casing + the sliding doors themselves (they park inside the wall)
+  L.box(0.18, 3.4, 0.24, M.steel, elevX - 0.12, 0, -31.38);
+  L.box(0.18, 3.4, 0.24, M.steel, elevX - 0.12, 0, -28.62);
+  L.box(0.18, 0.24, 3.0, M.steel, elevX - 0.12, 3.2, liftZ);
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x9aa2ad, roughness: 0.22, metalness: 0.95 });
+  const doorL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.0, 1.3), doorMat);
+  doorL.position.set(elevX, 1.5, liftZ - 0.65);
   const doorR = doorL.clone();
-  doorR.position.x = 0.58;
-  elev.add(doorL, doorR);
-  const ind = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.24), new THREE.MeshBasicMaterial({
-    map: T.textTex('7', { w: 128, h: 64, fg: '#ffb347', glow: 14, font: 'bold 44px monospace' }),
-    transparent: true, toneMapped: false,
-  }));
-  ind.position.set(0, 3.4, 0.16);
-  elev.add(ind);
-  L.group.add(elev);
-  L.elevator = { group: elev, doorL, doorR, open: 0 };
+  doorR.position.z = liftZ + 0.65;
+  L.group.add(doorL, doorR);
+
+  // floor / direction display above the doors
+  const dCan = document.createElement('canvas');
+  dCan.width = 256; dCan.height = 96;
+  const dCtx = dCan.getContext('2d');
+  const dTex = new THREE.CanvasTexture(dCan);
+  dTex.colorSpace = THREE.SRGBColorSpace;
+  L.setDisplay = (floor, dir) => {
+    dCtx.fillStyle = '#05060a';
+    dCtx.fillRect(0, 0, 256, 96);
+    dCtx.fillStyle = '#ffb347';
+    dCtx.textAlign = 'center';
+    dCtx.textBaseline = 'middle';
+    dCtx.font = 'bold 64px monospace';
+    dCtx.fillText(String(floor), 96, 52);
+    dCtx.font = 'bold 44px monospace';
+    dCtx.fillText(dir > 0 ? '^' : dir < 0 ? 'v' : '-', 196, 52);
+    dTex.needsUpdate = true;
+  };
+  L.setDisplay(1, 0);
+  const dPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.32), new THREE.MeshBasicMaterial({ map: dTex, toneMapped: false }));
+  dPlane.rotation.y = -Math.PI / 2;
+  dPlane.position.set(elevX - 0.24, 3.52, liftZ);
+  L.group.add(dPlane);
+
+  L.elevator = { doorL, doorR, open: 0, opening: false, busy: false, floor: 1, target: 1, liftZ };
 
   const elevLight = new THREE.PointLight(0xffa860, 44, 15, 1.8);
   elevLight.position.set(elevX - 1.6, 3.0, -30);
@@ -947,6 +1055,13 @@ export function buildLobby(M, rig) {
 
   L.onUpdate((dt, t, camPos) => {
     animateDust(dust, t);
+    // Two planar mirrors in one scene make each other render recursively, which
+    // is ruinous. Only ever one is live: the lift's panel once you are inside it.
+    if (L.mirror && L.liftMirror) {
+      const inCar = !!(camPos && camPos.x > 13.2);
+      L.liftMirror.visible = !!L.reflOn && inCar;
+      L.mirror.visible = !!L.reflOn && !inCar;
+    }
     // the manager watches you
     if (L.manager.visible && camPos) {
       const dx = camPos.x - L.manager.position.x;
@@ -959,10 +1074,9 @@ export function buildLobby(M, rig) {
     twitchEntity(L.manager, t, 0.35);
     chand.rotation.y = Math.sin(t * 0.4) * 0.05;
     chand.position.x = Math.sin(t * 0.6) * 0.05;
-    if (L.elevator.open > 0) {
-      L.elevator.doorL.position.x = -0.58 - L.elevator.open * 0.62;
-      L.elevator.doorR.position.x = 0.58 + L.elevator.open * 0.62;
-    }
+    const eo = L.elevator.open;
+    L.elevator.doorL.position.z = L.elevator.liftZ - 0.65 - eo * 1.95;
+    L.elevator.doorR.position.z = L.elevator.liftZ + 0.65 + eo * 1.95;
   });
 
   return L;
@@ -1014,42 +1128,63 @@ export function buildCorridor(M, rig) {
   L.group.add(endGlow);
   rig.add(endGlow, 8, { flicker: 0.4, speed: 6 });
 
-  // doors + number plates
+  // doors + number plates — full slabs standing proud of the wainscot, with
+  // a casing, two recessed panels and a brass handle
   L.doors = [];
-  const doorGeo = new THREE.BoxGeometry(0.08, 2.1, 0.95);
+  const panelMat = new THREE.MeshStandardMaterial({ color: 0x1b120c, roughness: 0.72 });
   for (let side = 0; side < 2; side++) {
     for (let i = 0; i < 7; i++) {
       const z = -5 - i * 6.4;
       const s = side === 0 ? -1 : 1;
       const g = new THREE.Group();
-      const body = new THREE.Mesh(doorGeo, M.doorBody);
-      body.position.set(s * (WID / 2 - 0.05), 1.05, 0);
+      g.position.set(0, 0, z);
+
+      // casing: two jambs and a head, standing off the wall
+      const jambGeo = new THREE.BoxGeometry(0.16, 2.32, 0.13);
+      const jl = new THREE.Mesh(jambGeo, M.woodDark);
+      jl.position.set(s * (WID / 2 - 0.14), 1.16, -0.64);
+      const jr = jl.clone(); jr.position.z = 0.64;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.15, 1.41), M.woodDark);
+      head.position.set(s * (WID / 2 - 0.14), 2.31, 0);
+
+      // the slab
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.07, 2.16, 1.02), M.doorBody);
+      body.position.set(s * (WID / 2 - 0.22), 1.08, 0);
+
+      // recessed panels + handle + number plate
+      const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.74, 0.64), panelMat);
+      p1.position.set(s * (WID / 2 - 0.26), 1.6, 0);
+      const p2 = p1.clone(); p2.position.y = 0.62;
+      const handle = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), M.brass);
+      handle.position.set(s * (WID / 2 - 0.28), 1.02, 0.37);
       const plate = new THREE.Mesh(
         new THREE.PlaneGeometry(0.34, 0.16),
         new THREE.MeshBasicMaterial({ map: T.doorTex(101), toneMapped: false })
       );
-      plate.position.set(s * (WID / 2 - 0.105), 1.72, 0);
+      plate.position.set(s * (WID / 2 - 0.26), 2.06, 0);
       plate.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2;
-      // brass plate plane faces into the corridor
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.24, 1.09), M.woodDark);
-      frame.position.set(s * (WID / 2 - 0.02), 1.12, 0);
-      g.add(body, frame, plate);
-      g.position.set(0, 0, z);
+
+      g.add(jl, jr, head, body, p1, p2, handle, plate);
       L.group.add(g);
-      L.doors.push({ g, plate, side, z, body, frame });
+      L.doors.push({ g, plate, side, z, body });
     }
   }
-  L.setLoop = (loop) => {
-    const set = NUM_SETS[Math.min(loop, NUM_SETS.length - 1)];
+  /** Number every door for a given floor; floor 7 keeps the story numbers. */
+  L.setFloor = (floor, loopIdx = 0) => {
+    L.floorNo = floor;
+    const special = floor === 7;
+    const set = NUM_SETS[Math.min(loopIdx, NUM_SETS.length - 1)];
     L.doors.forEach((d, i) => {
       const idx = Math.floor(i / 2);
-      const arr = set[d.side];
-      const num = loop >= 3 ? 0 : arr[idx % arr.length];
-      d.plate.material.map = T.doorTex(num || (loop >= 3 ? 0 : num));
+      let num;
+      if (special) num = set[d.side][idx % set[d.side].length];
+      else num = floor * 100 + (d.side === 0 ? idx * 2 + 1 : idx * 2 + 2);
+      d.plate.material.map = T.doorTex(num);
       d.plate.material.needsUpdate = true;
     });
   };
-  L.setLoop(0);
+  L.setLoop = (loopIdx) => L.setFloor(L.floorNo || 7, loopIdx);
+  L.setFloor(7, 0);
 
   // ceiling panels + sconces
   L.lights = [];
@@ -1088,17 +1223,19 @@ export function buildCorridor(M, rig) {
 
   // door 104 — hidden until the chase
   const d104 = new THREE.Group();
-  const b104 = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.1, 0.95), M.doorBody);
-  b104.position.set(WID / 2 - 0.05, 1.05, 0);
+  const b104 = new THREE.Mesh(new THREE.BoxGeometry(0.07, 2.16, 1.02), M.doorBody);
+  b104.position.set(WID / 2 - 0.22, 1.08, 0);
   const p104 = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.16), new THREE.MeshBasicMaterial({ map: T.doorTex(104), toneMapped: false }));
-  p104.position.set(WID / 2 - 0.106, 1.72, 0);
+  p104.position.set(WID / 2 - 0.26, 2.06, 0);
   p104.rotation.y = -Math.PI / 2;
+  const h104 = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), M.brass);
+  h104.position.set(WID / 2 - 0.28, 1.02, 0.37);
   const d104hit = new THREE.Mesh(
     new THREE.BoxGeometry(0.4, 2.2, 1.1),
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
   );
   d104hit.position.set(WID / 2 - 0.1, 1.05, 0);
-  d104.add(b104, p104, d104hit);
+  d104.add(b104, p104, h104, d104hit);
   d104.position.set(0, 0, -3.2);
   d104.visible = false;
   L.group.add(d104);
