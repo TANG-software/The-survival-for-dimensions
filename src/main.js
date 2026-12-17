@@ -10,7 +10,7 @@ import * as T from './textures.js';
 import * as W from './world.js';
 import { HorrorAudio, SOUND_SLOTS } from './audio.js';
 
-const BUILD = 'v1.2.0 · ' + __BUILDTIME__;
+const BUILD = 'v1.3.0 · ' + __BUILDTIME__;
 const PARAMS = new URLSearchParams(location.search);
 const AUTO = PARAMS.has('auto');
 const START_CHAPTER = PARAMS.get('chapter') || 'road';
@@ -40,7 +40,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x05070b);
 scene.fog = new THREE.FogExp2(0x05070b, 0.03);
 
-const camera = new THREE.PerspectiveCamera(TOUCH ? 80 : 72, window.innerWidth / window.innerHeight, 0.06, 400);
+const ASPECT0 = window.innerWidth / window.innerHeight;
+const camera = new THREE.PerspectiveCamera(TOUCH ? (ASPECT0 < 1 ? 86 : 62) : 72, ASPECT0, 0.06, 400);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
@@ -48,12 +49,12 @@ const env = T.nightEnv();
 scene.environment = env;
 
 // flashlight
-const flash = new THREE.SpotLight(0xffe6c4, 34, 26, 0.44, 0.62, 1.4);
+const flash = new THREE.SpotLight(0xffe6c4, 120, 55, 0.52, 0.5, 1.15);
 flash.position.set(0.12, -0.12, 0);
 flash.castShadow = !TOUCH;
 flash.shadow.mapSize.set(1024, 1024);
 flash.shadow.camera.near = 0.1;
-flash.shadow.camera.far = 26;
+flash.shadow.camera.far = 55;
 flash.shadow.bias = -0.0018;
 flash.target.position.set(0.1, -0.1, -6);
 camera.add(flash);
@@ -169,7 +170,7 @@ const player = {
   yaw: 0, pitch: 0,
   vel: new THREE.Vector3(),
   eye: 1.66, radius: 0.34,
-  bobPhase: 0, lastSign: 0,
+  bobPhase: 0, bobAmp: 0, lastSign: 0,
   sprint: false, moving: 0,
 };
 
@@ -404,6 +405,10 @@ function clearChapter() {
   story.reset();
   tension = 0;
   prompt('');
+  subTimer = 0;
+  ui.sub.style.opacity = 0;
+  ui.who.style.opacity = 0;
+  syncTouch();
 }
 
 function enter(name) {
@@ -421,6 +426,7 @@ function enter(name) {
   player.pitch = 0;
   player.vel.set(0, 0, 0);
   player.bobPhase = 0;
+  player.bobAmp = 0;
 
   if (name === 'road') {
     if (camera.parent !== cur.cameraMount) cur.cameraMount.add(camera);
@@ -431,7 +437,9 @@ function enter(name) {
     scriptRoad();
   } else {
     if (camera.parent !== scene) scene.add(camera);
-    flashOn = true;
+    // lit rooms don't need the torch — it is for the dark and the blackout
+    flashOn = name === 'corridor';
+    if (TOUCH) touchUI.btnF.classList.toggle('on', flashOn);
     if (name === 'exterior') { audio.startAmbience('rain'); scriptExterior(); }
     if (name === 'lobby') { audio.startAmbience('rain'); audio.ambienceLevel(0.05); scriptLobby(); }
     if (name === 'corridor') { audio.startAmbience('rain'); audio.ambienceLevel(0.02); scriptCorridor(); }
@@ -519,20 +527,22 @@ function scriptLobby() {
     objective('Call the elevator');
     say('The manager is not behind the desk any more.', 'YOU');
     setTimeout(() => { if (chapter === 'lobby') say('One-oh-four. Seventh floor.', 'MANAGER'); }, 4200);
+    // the power dies a moment later — this is the condition the torch exists for
+    setTimeout(() => { if (chapter === 'lobby') blackout(); }, 3200);
   };
 
   L.onElevator = () => {
     if (chapter !== 'lobby') return;
-    if (L.elevator.open > 0.5) return;
+    if (L.elevator.open > 0.5 || L.elevator.opening) return;
+    L.elevator.opening = true;
     audio.chime(0.7);
     audio.creak(0.8);
-    let o = 0;
     const t0 = performance.now();
     const anim = () => {
       const k = Math.min(1, (performance.now() - t0) / 2200);
       L.elevator.open = k;
       if (k < 1) requestAnimationFrame(anim);
-      else { objective('Step into the lift'); }
+      else { L.elevator.opening = false; objective('Step into the lift'); }
     };
     anim();
   };
@@ -545,6 +555,32 @@ function scriptLobby() {
     fadeTo(1, 1.2, () => { enter('corridor'); fadeTo(0, 1.2); });
     setTimeout(() => { if (chapter === 'corridor') card('SEVENTH FLOOR', 2600); }, 1400);
   });
+}
+
+/* ---- the power cut: everything dies except the lift's emergency light ---- */
+
+function blackout() {
+  const L = levels.lobby;
+  if (!L || L.blackedOut) return;
+  L.blackedOut = true;
+  audio.creak(0.9);
+  scare(0.3);
+  say('The lights go out. Somewhere a fuse gives up.');
+  objective('Find the lift  ·  ' + (TOUCH ? 'LIGHT' : 'F') + ' for the torch');
+
+  const doomed = L.rig.items.filter((i) => i.light !== L.elevLight);
+  doomed.forEach((it, k) => setTimeout(() => { it.dead = true; }, k * 70));
+
+  setTimeout(() => {
+    L.rig.items.forEach((i) => { if (i.light !== L.elevLight) i.dead = true; });
+    if (L.deskSpot) L.deskSpot.intensity = 0;
+    audio.doorSlam(0.45);
+    audio.stinger(0.6);
+    scare(0.45);
+    flashOn = true;
+    if (TOUCH) touchUI.btnF.classList.add('on');
+    say('The torch is the only light left.');
+  }, doomed.length * 70 + 420);
 }
 
 /* ---- chapter 4: the corridor loop --------------------------------------- */
@@ -728,8 +764,9 @@ document.addEventListener('pointerlockchange', () => {
 });
 
 addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.fov = TOUCH ? 80 : 72;
+  const a = window.innerWidth / window.innerHeight;
+  camera.aspect = a;
+  camera.fov = TOUCH ? (a < 1 ? 86 : 62) : 72;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   composer.setSize(window.innerWidth, window.innerHeight);
@@ -782,28 +819,32 @@ function frame(now) {
         const analog = stick.mag > 0.06 ? Math.min(1, stick.mag) : 1;
         wish.normalize().multiplyScalar(target * analog);
       }
-      player.vel.lerp(wish, Math.min(1, dt * 11));
+      player.vel.lerp(wish, Math.min(1, dt * 12));
+      if (player.vel.lengthSq() < 0.0009) player.vel.set(0, 0, 0); // crisp stop, no drift
       player.pos.addScaledVector(player.vel, dt);
       collide(player.pos, player.radius);
       player.moving = Math.min(1, player.vel.length() / 3);
 
-      // head bob + footsteps
+      // head bob: the amplitude eases to zero, so stopping settles the camera
+      // instead of freezing it mid-step (that was the "stuck" feeling)
       const bobSpeed = player.sprint ? 12.5 : 8.2;
       player.bobPhase += dt * bobSpeed * player.moving;
+      player.bobAmp += (player.moving - player.bobAmp) * Math.min(1, dt * 9);
+      if (player.bobAmp < 0.02) player.bobAmp = 0;
       const sign = Math.sign(Math.sin(player.bobPhase));
       if (sign !== player.lastSign && player.moving > 0.35) {
         player.lastSign = sign;
         audio.footstep(cur?.surface || 'carpet');
       }
-      const bobY = Math.sin(player.bobPhase) * (player.sprint ? 0.055 : 0.032) * player.moving;
-      const bobX = Math.cos(player.bobPhase * 0.5) * 0.022 * player.moving;
+      const bobY = Math.sin(player.bobPhase) * (player.sprint ? 0.042 : 0.026) * player.bobAmp;
+      const bobX = Math.cos(player.bobPhase * 0.5) * 0.018 * player.bobAmp;
 
       camera.position.set(
         player.pos.x + right.x * bobX,
         player.eye + bobY,
         player.pos.z + right.z * bobX
       );
-      camera.rotation.set(player.pitch, player.yaw, Math.sin(player.bobPhase * 0.5) * 0.006 * player.moving);
+      camera.rotation.set(player.pitch, player.yaw, Math.sin(player.bobPhase * 0.5) * 0.005 * player.bobAmp);
 
       // triggers
       for (const tr of cur.triggers) {
@@ -812,6 +853,15 @@ function frame(now) {
           tr.fired = true;
           tr.cb();
         }
+      }
+    }
+
+    // ---------- the lift opens by itself as you walk up to it
+    if (chapter === 'lobby') {
+      const L = levels.lobby;
+      if (L.elevator.open < 0.05 && !L.elevator.opening) {
+        const d = Math.hypot(player.pos.x - 11.0, player.pos.z + 30);
+        if (d < 3.8) L.onElevator();
       }
     }
 
@@ -865,7 +915,7 @@ function frame(now) {
   // ---------- flashlight flicker
   if (flashOn) {
     flashFlicker = Math.max(0, flashFlicker - dt * 2);
-    const base = 34;
+    const base = 120;
     let v = base;
     if (Math.sin(tGlobal * 13.7) * Math.sin(tGlobal * 3.1) > 0.965) v *= 0.25;
     if (chapter === 'corridor' && loop >= 3) v *= 0.85 + Math.sin(tGlobal * 21) * 0.15;
@@ -916,6 +966,7 @@ async function startGame() {
       const p = document.documentElement.requestFullscreen?.();
       if (p && p.catch) p.catch(() => {});
     } catch (e) { /* fullscreen refused — not fatal */ }
+    try { screen.orientation?.lock?.('landscape').catch(() => {}); } catch (e) { /* iOS ignores this */ }
     touchUI.btnF.classList.toggle('on', flashOn);
   } else {
     canvas.requestPointerLock?.();

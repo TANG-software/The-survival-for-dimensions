@@ -57,19 +57,24 @@ export class LightRig {
       light, base: base ?? light.intensity,
       flicker: opts.flicker ?? 0.1, speed: opts.speed ?? 6.5,
       phase: Math.random() * 100, dead: false, pos: light.position.clone(),
+      always: !!opts.always,
     });
     return light;
   }
   clear() { this.items.length = 0; }
-  /** Keep only the N nearest point lights alive — the rest are switched off. */
+  /** Keep only the N nearest point lights alive — the rest are switched off.
+   *  Lights marked `always` (the chandelier, the lift) ignore the budget, so a
+   *  room's main light never disappears just because you walked past a sconce. */
   update(camPos, t, budget = 7, globalFlicker = 1) {
     const d = this.items.map((i) => ({ i, d: i.pos.distanceToSquared(camPos) }));
     d.sort((a, b) => a.d - b.d);
+    let used = 0;
     for (let k = 0; k < d.length; k++) {
       const { i } = d[k];
-      const on = k < budget && !i.dead;
+      const on = !i.dead && (i.always || used < budget);
       i.light.visible = on;
       if (!on) continue;
+      if (!i.always) used++;
       const s = Math.sin(t * i.speed + i.phase) * Math.sin(t * i.speed * 0.37 + i.phase * 1.7);
       let v = 1 - i.flicker * (0.5 + 0.5 * s);
       if (Math.sin(t * 0.63 + i.phase * 2.1) > 0.992) v *= 0.12;
@@ -214,7 +219,7 @@ export function buildRoad(M, rig) {
 
   // road surface + centre dashes
   const roadMat = new THREE.MeshStandardMaterial({
-    map: T.concrete(6, 80, 0.35), roughness: 0.15, metalness: 0.62, color: 0xb8c0cc,
+    map: T.concrete(6, 80, 0.35), roughness: 0.52, metalness: 0.12, color: 0xa8b0bc,
   });
   L.plane(13, 500, roadMat, 0, 0.0, 0);
   const dashMat = new THREE.MeshStandardMaterial({ color: 0xd9d2b8, roughness: 0.6, emissive: 0x4a4636, emissiveIntensity: 1.0 });
@@ -249,8 +254,8 @@ export function buildRoad(M, rig) {
   const glass = new THREE.Mesh(
     new THREE.PlaneGeometry(2.0, 1.0),
     new THREE.MeshPhysicalMaterial({
-      color: 0x9fb4cc, transparent: true, opacity: 0.07, roughness: 0.05,
-      metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: 3,
+      color: 0x9fb4cc, transparent: true, opacity: 0.05, roughness: 0.06,
+      metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: 0.55,
     })
   );
   glass.position.set(0, 1.42, -1.02);
@@ -319,11 +324,11 @@ export function buildRoad(M, rig) {
 
   // headlights
   for (const s of [-1, 1]) {
-    const sp = new THREE.SpotLight(0xfff2d5, 1200, 140, 0.6, 0.5, 1.4);
+    const sp = new THREE.SpotLight(0xfff2d5, 850, 140, 0.56, 0.55, 1.4);
     sp.position.set(s * 0.62, 0.72, -1.02);
     sp.target.position.set(s * 3.0, -0.7, -40);
     L.group.add(sp, sp.target);
-    rig.add(sp, 1200, { flicker: 0.015 });
+    rig.add(sp, 850, { flicker: 0.015 });
   }
   // bonnet, so the frame has a bottom edge
   const bonnet = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.12, 1.5), new THREE.MeshStandardMaterial({ color: 0x0e1014, roughness: 0.45, metalness: 0.6 }));
@@ -355,7 +360,7 @@ export function buildRoad(M, rig) {
       dummy.position.set(-27 + c * 3, 5 + f * 3.9, -148.9);
       dummy.updateMatrix();
       wins.setMatrixAt(wi, dummy.matrix);
-      const lit = Math.random() < 0.08;
+      const lit = Math.random() < 0.17;
       col.setHex(lit ? 0xffcf92 : 0x05070c);
       wins.setColorAt(wi, col);
       wi++;
@@ -363,13 +368,22 @@ export function buildRoad(M, rig) {
   }
   wins.instanceMatrix.needsUpdate = true;
   hotel.add(wins);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(16, 6), new THREE.MeshBasicMaterial({
+  // warm porch glow so the place reads as open, not abandoned
+  const porch = new THREE.Mesh(new THREE.PlaneGeometry(9, 3), new THREE.MeshBasicMaterial({
+    color: 0xffa060, transparent: true, opacity: 0.5, toneMapped: false,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  porch.position.set(0, 1.7, -148.7);
+  hotel.add(porch);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(22, 8), new THREE.MeshBasicMaterial({
     map: T.textTex('HOTEL', { w: 1024, h: 384, fg: '#ffd0a0', glow: 60 }), transparent: true,
     blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
   }));
   sign.position.set(0, 26, -148.5);
   hotel.add(sign);
-  hotel.position.z = 55;
+  // sits back and to the left of the road, angled toward it; drifts closer each frame
+  hotel.rotation.y = 0.45;
+  hotel.position.set(38.5, 0, 64.4);
   L.group.add(hotel);
 
   // trees
@@ -470,11 +484,27 @@ export function buildRoad(M, rig) {
 export function buildExterior(M, rig) {
   const L = new Level('exterior');
   L.fog = { color: 0x05070c, density: 0.021 };
-  L.spawn = { x: 2.5, z: -14, yaw: 0 };
+  L.spawn = { x: 20, z: -3, yaw: 0.52 };
   L.surface = 'marble';
 
   const ground = L.plane(400, 400, M.asphalt, 0, 0, 0);
   ground.receiveShadow = true;
+
+  // the highway the car came in on — the hotel sits off to its left
+  const hwy = new THREE.MeshStandardMaterial({
+    map: T.concrete(4, 40, 0.4), roughness: 0.44, metalness: 0.16, color: 0xa9b2c0,
+  });
+  L.plane(11, 130, hwy, 20, 0.012, -12);
+  const edgeMat = new THREE.MeshStandardMaterial({ color: 0xd9d2b8, roughness: 0.7, emissive: 0x3a3628 });
+  for (let i = 0; i < 15; i++) L.plane(0.2, 3, edgeMat, 20, 0.02, 42 - i * 8);
+  for (const s of [-1, 1]) L.plane(0.16, 130, edgeMat, 20 + s * 5.3, 0.02, -12);
+  // the turn-off from the highway down to the entrance
+  const drive = new THREE.Mesh(new THREE.PlaneGeometry(7, 38), M.asphalt);
+  drive.rotation.x = -Math.PI / 2;
+  drive.rotation.z = 0.62;
+  drive.position.set(12.5, 0.008, -22);
+  drive.receiveShadow = true;
+  L.group.add(drive);
 
   // moonlight + two uplights washing the facade
   const moon = new THREE.DirectionalLight(0x93b0d8, 1.5);
@@ -746,10 +776,24 @@ export function buildLobby(M, rig) {
 
   // carpet runner + a downlight over the desk
   L.plane(1.9, 14, M.carpet, 0, 0.03, -34.5);
-  const deskSpot = new THREE.SpotLight(0xffc890, 90, 12, 0.8, 0.6, 1.4);
+  const deskSpot = new THREE.SpotLight(0xffc890, 150, 16, 0.8, 0.6, 1.4);
   deskSpot.position.set(0, 5.6, -41.4);
   deskSpot.target.position.set(0, 1.0, -41.6);
   L.group.add(deskSpot, deskSpot.target);
+  L.deskSpot = deskSpot;
+
+  // broad ceiling fill — the room has to be walkable, not just moody
+  const hemi = new THREE.HemisphereLight(0x35415c, 0x0b0a09, 0.4);
+  L.group.add(hemi);
+  for (const zz of [-27.5, -38.5]) {
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.34, 0.16, 12), M.emit(0xffd9b0, 2.2));
+    can.position.set(0, H - 0.4, zz);
+    L.group.add(can);
+    const fill = new THREE.PointLight(0xffd6a8, 120, 19, 1.8);
+    fill.position.set(0, H - 0.55, zz);
+    L.group.add(fill);
+    rig.add(fill, 120, { flicker: 0.1, speed: 3.1, always: true });
+  }
 
   // cool rim from the lift side, so the warm room has a cold edge
   const coolRim = new THREE.PointLight(0x5f7fbf, 26, 20, 2);
@@ -774,18 +818,18 @@ export function buildLobby(M, rig) {
   chand.add(ring);
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
-    const c = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), M.emit(0xffcf9a, 5));
+    const c = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), M.emit(0xffcf9a, 3));
     c.position.set(Math.cos(a) * 1.8, 0, Math.sin(a) * 1.8);
     chand.add(c);
   }
-  const chandLight = new THREE.PointLight(0xffc48a, 135, 30, 2);
+  const chandLight = new THREE.PointLight(0xffc48a, 280, 38, 1.85);
   chandLight.castShadow = true;
   chandLight.shadow.mapSize.set(1024, 1024);
   chandLight.shadow.bias = -0.0015;
   chandLight.position.set(0, 3.55, -32.5);
   chand.position.set(0, 3.55, -32.5);
   L.group.add(chand, chandLight);
-  rig.add(chandLight, 135, { flicker: 0.16, speed: 2.4 });
+  rig.add(chandLight, 280, { flicker: 0.1, speed: 2.4, always: true });
 
   // elevator on the right wall
   const elevX = W / 2 - 0.05;
@@ -810,16 +854,20 @@ export function buildLobby(M, rig) {
   L.group.add(elev);
   L.elevator = { group: elev, doorL, doorR, open: 0 };
 
-  const elevLight = new THREE.PointLight(0xffa860, 16, 10, 2);
+  const elevLight = new THREE.PointLight(0xffa860, 44, 15, 1.8);
   elevLight.position.set(elevX - 1.6, 3.0, -30);
   L.group.add(elevLight);
-  rig.add(elevLight, 16, { flicker: 0.3, speed: 11 });
+  rig.add(elevLight, 44, { flicker: 0.12, speed: 11, always: true });
+  L.elevLight = elevLight;
 
-  // stairs (left wall) — visual only
+  // stairs (left wall) — closed risers, and solid: you cannot walk through them
   for (let i = 0; i < 10; i++) {
-    L.box(3.2, 0.22, 0.55, M.marbleWall, -W / 2 + 2.2, i * 0.22, -30 - i * 0.55, { solid: false });
+    L.box(3.2, (i + 1) * 0.22, 0.55, M.marbleWall, -W / 2 + 2.2, 0, -30 - i * 0.55, { solid: false });
   }
-  L.box(0.14, 1.1, 5.6, M.brass, -W / 2 + 0.7, 0, -32.6);
+  // stringer wall + handrail on the open side
+  L.box(0.22, 2.4, 5.9, M.woodDark, -W / 2 + 3.85, 0, -32.7);
+  L.box(0.1, 0.1, 5.9, M.brass, -W / 2 + 3.85, 2.4, -32.7);
+  L.collider(-W / 2 + 0.4, -W / 2 + 3.95, -35.9, -29.7);
 
   // grandfather clock
   const clock = new THREE.Group();
@@ -869,12 +917,20 @@ export function buildLobby(M, rig) {
   L.key = keyG;
   L.interact(keyG, 'Take key', () => L.onKey && L.onKey(), 3.4);
 
-  // elevator button
-  const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.03, 10), M.emit(0xff5522, 3));
+  // lift call panel — stands proud of the wainscot so the ray can actually reach it
+  const panel = L.box(0.09, 0.62, 0.42, M.metal, elevX - 0.36, 1.05, -28.6);
+  const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 12), M.emit(0xff5522, 4));
   btn.rotation.z = Math.PI / 2;
-  btn.position.set(elevX - 0.32, 1.3, -28.4);
+  btn.position.set(elevX - 0.42, 1.32, -28.6);
   L.group.add(btn);
-  L.interact(btn, 'Call elevator', () => L.onElevator && L.onElevator(), 2.2);
+  const btnHit = new THREE.Mesh(
+    new THREE.BoxGeometry(0.7, 0.9, 0.7),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  btnHit.position.set(elevX - 0.6, 1.25, -28.6);
+  L.group.add(btnHit);
+  L.btnGlow = btn;
+  L.interact(btnHit, 'Call the lift', () => L.onElevator && L.onElevator(), 3.0);
 
   const dust = makeDust(600, 24, 6, 0.04);
   dust.position.set(0, 0, cz);

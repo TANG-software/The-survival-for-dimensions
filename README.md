@@ -29,7 +29,9 @@ before audio can play.
 For the best first impression: full screen (F11), headphones, lights off.
 
 **On a phone** it adapts on its own: an on-screen stick and buttons appear, the frame rate
-drops to a mobile profile, and the page goes fullscreen on start. Nothing to configure.
+drops to a mobile profile, and the page goes fullscreen and locks to **landscape** on start
+(if the lock is refused, a "turn your phone sideways" card covers the screen until you do).
+Nothing to configure.
 
 | Desktop | Touch | Action |
 |---|---|---|
@@ -192,8 +194,7 @@ are the numbers and tricks that transfer directly:
 
 ## 6. Known limits of this demo
 
-- Mobile runs on a reduced profile (no dynamic shadows). Portrait works but landscape
-  is the better way to play.
+- Mobile runs on a reduced profile (no dynamic shadows) and is meant for landscape.
 - One entity, one scare type; no combat. Your "many fights" section is not built yet.
 - The manager and the entity are placeholder silhouettes — no rigged animation, only
   procedural sway and head-turn.
