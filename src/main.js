@@ -10,7 +10,7 @@ import * as T from './textures.js';
 import * as W from './world.js';
 import { HorrorAudio, SOUND_SLOTS } from './audio.js';
 
-const BUILD = 'v1.6.0 · ' + __BUILDTIME__;
+const BUILD = 'v1.6.1 · ' + __BUILDTIME__;
 const PARAMS = new URLSearchParams(location.search);
 const AUTO = PARAMS.has('auto');
 const START_CHAPTER = PARAMS.get('chapter') || 'road';
@@ -252,22 +252,28 @@ let touchUIOn = TOUCH;
   // drag anywhere else on the canvas to look around
   canvas.addEventListener('pointerdown', (e) => {
     if (!touchUIOn || e.target !== canvas) return;
+    if (e.cancelable) e.preventDefault();
     lookId = e.pointerId;
     lookPrev = { x: e.clientX, y: e.clientY };
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
   });
-  canvas.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== lookId) return;
+  // window-level so the view keeps turning even if the finger slides off the
+  // canvas or the browser retargets the pointer
+  const onLookMove = (e) => {
+    if (lookId === null || e.pointerId !== lookId) return;
+    if (e.cancelable) e.preventDefault();
     const dx = e.clientX - lookPrev.x;
     const dy = e.clientY - lookPrev.y;
     lookPrev = { x: e.clientX, y: e.clientY };
+    if (!dx && !dy) return;
     player.yaw -= dx * 0.0052;
     player.pitch -= dy * 0.0052;
     player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch));
-  });
+  };
   const releaseLook = (e) => { if (e.pointerId === lookId) lookId = null; };
-  canvas.addEventListener('pointerup', releaseLook);
-  canvas.addEventListener('pointercancel', releaseLook);
+  addEventListener('pointermove', onLookMove, { passive: false });
+  addEventListener('pointerup', releaseLook);
+  addEventListener('pointercancel', releaseLook);
 
   touchUI.btnF.addEventListener('click', () => {
     if (!touchUIOn) return;

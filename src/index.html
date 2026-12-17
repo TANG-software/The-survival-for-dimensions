@@ -17,7 +17,10 @@
     font-family: var(--serif); color: var(--ink);
     -webkit-font-smoothing: antialiased;
   }
-  #c { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+  /* touch-action:none is what stops the browser turning a look-drag into a pan
+     gesture and cancelling it after a few pixels */
+  #c { display: block; width: 100vw; height: 100vh; cursor: crosshair; touch-action: none; }
+  body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 
   /* ---------- HUD ---------- */
   #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
