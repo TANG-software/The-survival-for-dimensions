@@ -44,6 +44,17 @@ Nothing to configure.
 
 The demo is ~8–12 minutes if you explore, ~4 if you run.
 
+### Settings
+
+The **settings** button (top right, in game) opens two options, both remembered between visits:
+
+- **Graphics — Low / Medium / High.** Low removes the planar reflections completely (the
+  marble floor goes matte), turns off shadows and bloom, and caps the pixel ratio: the
+  fastest possible frame. Medium keeps the reflections at half resolution plus bloom. High
+  is the full look — 1024²/512² mirrors, shadow maps, bloom. Switching is instant.
+- **On-screen controls — Off / On.** Shows or hides the stick and buttons on any device,
+  so a PC player can switch them on and a phone player can switch them off.
+
 ### How the mobile mode is chosen
 
 A device gets the touch UI only when its **primary pointer is a finger**

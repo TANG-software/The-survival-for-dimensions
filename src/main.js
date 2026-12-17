@@ -10,7 +10,7 @@ import * as T from './textures.js';
 import * as W from './world.js';
 import { HorrorAudio, SOUND_SLOTS } from './audio.js';
 
-const BUILD = 'v1.3.0 · ' + __BUILDTIME__;
+const BUILD = 'v1.4.0 · ' + __BUILDTIME__;
 const PARAMS = new URLSearchParams(location.search);
 const AUTO = PARAMS.has('auto');
 const START_CHAPTER = PARAMS.get('chapter') || 'road';
@@ -22,7 +22,7 @@ const START_CHAPTER = PARAMS.get('chapter') || 'road';
 const TOUCH = PARAMS.has('pc') ? false
   : PARAMS.has('touch') ? PARAMS.get('touch') !== '0'
   : (matchMedia('(any-pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches);
-if (TOUCH) document.documentElement.classList.add('touch');
+if (TOUCH) document.documentElement.classList.add('touch-device');
 
 /* ------------------------------------------------------------------ render */
 
@@ -223,8 +223,10 @@ function stickTo(cx, cy) {
   stick.mag = Math.min(1, len / stick.r);
 }
 
-if (TOUCH) {
+let touchUIOn = TOUCH;
+{
   touchUI.stick.addEventListener('pointerdown', (e) => {
+    if (!touchUIOn) return;
     e.preventDefault();
     const r = touchUI.stick.getBoundingClientRect();
     stick.cx = r.left + r.width / 2;
@@ -234,7 +236,7 @@ if (TOUCH) {
     stickTo(e.clientX, e.clientY);
   });
   touchUI.stick.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== stick.id) return;
+    if (!touchUIOn || e.pointerId !== stick.id) return;
     e.preventDefault();
     stickTo(e.clientX, e.clientY);
   });
@@ -249,7 +251,7 @@ if (TOUCH) {
 
   // drag anywhere else on the canvas to look around
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.target !== canvas) return;
+    if (!touchUIOn || e.pointerType === 'mouse' || e.target !== canvas) return;
     lookId = e.pointerId;
     lookPrev = { x: e.clientX, y: e.clientY };
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
@@ -268,16 +270,21 @@ if (TOUCH) {
   canvas.addEventListener('pointercancel', releaseLook);
 
   touchUI.btnF.addEventListener('click', () => {
+    if (!touchUIOn) return;
     flashOn = !flashOn;
     touchUI.btnF.classList.toggle('on', flashOn);
   });
-  touchUI.btnP.addEventListener('click', () => ui.pause.classList.toggle('show'));
+  touchUI.btnP.addEventListener('click', () => { if (touchUIOn) ui.pause.classList.toggle('show'); });
   ui.pause.addEventListener('click', () => ui.pause.classList.remove('show'));
   touchUI.btnE.addEventListener('click', () => {
+    if (!touchUIOn) return;
     if (chapter === 'road') { if (window.__skipRoad) window.__skipRoad(); }
     else if (hovered && hovered.userData.interact) hovered.userData.interact.cb();
   });
 
+}
+
+if (TOUCH) {
   document.querySelector('.keys').innerHTML = [
     '<div><b>Left stick</b> move</div>',
     '<div><b>Drag screen</b> look</div>',
@@ -286,6 +293,94 @@ if (TOUCH) {
   ].join('');
   document.getElementById('pauseHint').textContent = 'tap anywhere to resume';
 }
+
+/* ------------------------------------------------------ quality + settings */
+
+const QUALITY = {
+  low:    { refl: 0,    reflRoom: 0,   shadows: false, bloom: false, pr: 1.0,  label: 'No reflections, no shadows. Fastest.' },
+  medium: { refl: 512,  reflRoom: 256, shadows: false, bloom: true,  pr: 1.35, label: 'Reflections at half size, no shadows.' },
+  high:   { refl: 1024, reflRoom: 512, shadows: true,  bloom: true,  pr: 1.75, label: 'Full reflections and shadows.' },
+};
+let qualityName = 'high';
+
+function syncSettingsUI() {
+  document.querySelectorAll('#settings [data-q]').forEach((b) => b.classList.toggle('on', b.dataset.q === qualityName));
+  document.querySelectorAll('#settings [data-t]').forEach((b) => b.classList.toggle('on', (b.dataset.t === '1') === touchUIOn));
+  const h = document.getElementById('qHint');
+  if (h) h.textContent = QUALITY[qualityName].label;
+}
+
+function applyQuality(name, save = true) {
+  qualityName = QUALITY[name] ? name : 'high';
+  const q = QUALITY[qualityName];
+  // reflections: resize the planar mirrors, or drop them and make the floor opaque
+  for (const key of ['lobby', 'room']) {
+    const L = levels[key];
+    if (!L || !L.mirror) continue;
+    const on = q.refl > 0;
+    L.mirror.visible = on;
+    if (on) {
+      const size = key === 'room' ? (q.reflRoom || 256) : q.refl;
+      L.mirror.getRenderTarget().setSize(size, size);
+    }
+  }
+  if (levels.lobby && levels.lobby.floorOverlay) {
+    levels.lobby.floorOverlay.material.opacity = q.refl > 0 ? 0.5 : 1.0;
+  }
+  if (renderer.shadowMap.enabled !== q.shadows) {
+    renderer.shadowMap.enabled = q.shadows;
+    scene.traverse((o) => {
+      if (!o.material) return;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.needsUpdate = true; });
+    });
+  }
+  bloom.enabled = q.bloom;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pr));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  if (save) { try { localStorage.setItem('tsfd.quality', qualityName); } catch (e) { /* private mode */ } }
+  syncSettingsUI();
+}
+
+function setTouchUI(on, save = true) {
+  touchUIOn = !!on;
+  document.documentElement.classList.toggle('touch', touchUIOn);
+  if (save) { try { localStorage.setItem('tsfd.touch', on ? '1' : '0'); } catch (e) { /* private mode */ } }
+  syncSettingsUI();
+}
+
+const settingsEl = document.getElementById('settings');
+let settingsOpen = false;
+
+function openSettings() {
+  settingsOpen = true;
+  settingsEl.classList.add('show');
+  ui.pause.classList.remove('show');
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+function closeSettings() {
+  settingsOpen = false;
+  settingsEl.classList.remove('show');
+  if (!TOUCH && chapter !== 'none') canvas.requestPointerLock?.();
+}
+
+document.getElementById('gear').addEventListener('click', (e) => { e.stopPropagation(); openSettings(); });
+document.getElementById('closeSettings').addEventListener('click', closeSettings);
+document.querySelectorAll('#settings [data-q]').forEach((b) => b.addEventListener('click', () => applyQuality(b.dataset.q)));
+document.querySelectorAll('#settings [data-t]').forEach((b) => b.addEventListener('click', () => setTouchUI(b.dataset.t === '1')));
+
+(function restoreSettings() {
+  let q = TOUCH ? 'medium' : 'high';
+  let controls = TOUCH;
+  try {
+    const st = localStorage.getItem('tsfd.touch');
+    if (st !== null) controls = st === '1';
+    const sq = localStorage.getItem('tsfd.quality');
+    if (sq && QUALITY[sq]) q = sq;
+  } catch (e) { /* private mode: keep defaults */ }
+  setTouchUI(controls, false);   // always sets the html.touch class
+  applyQuality(q, false);
+})();
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -735,7 +830,7 @@ addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyF') { flashOn = !flashOn; audio.chime(0.15); }
   if (e.code === 'KeyR') { if (chapter === 'corridor') { loopAgain(); } }
-  if (e.code === 'Escape') { ui.pause.classList.toggle('show'); }
+  if (e.code === 'Escape') { if (settingsOpen) closeSettings(); else ui.pause.classList.toggle('show'); }
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 
@@ -759,7 +854,7 @@ addEventListener('mousemove', (e) => {
 
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
-  if (!locked && chapter !== 'none') ui.pause.classList.add('show');
+  if (!locked && chapter !== 'none' && !settingsOpen) ui.pause.classList.add('show');
   if (locked) ui.pause.classList.remove('show');
 });
 

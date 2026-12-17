@@ -713,6 +713,7 @@ export function buildLobby(M, rig) {
 
   const overlay = L.plane(W, D, M.marbleOverlay, 0, 0.02, cz);
   overlay.renderOrder = 1;
+  L.floorOverlay = overlay;
 
   // ceiling
   L.plane(W, D, M.ceiling, 0, H, cz, Math.PI / 2);

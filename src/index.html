@@ -73,7 +73,32 @@
   /* ---------- touch controls (shown only on touch devices) ---------- */
   #touch { position: fixed; inset: 0; z-index: 12; display: none; pointer-events: none; }
   html.touch #touch { display: block; }
-  html.touch #meta { bottom: auto; top: 14px; line-height: 1.7; }
+  html.touch #meta { bottom: 10px; top: auto; left: 50%; right: auto; transform: translateX(-50%); text-align: center; line-height: 1.5; }
+
+  #gear {
+    position: fixed; top: 14px; right: 16px; z-index: 42; pointer-events: auto; cursor: pointer;
+    background: rgba(10,10,12,.55); border: 1px solid rgba(230,220,200,.25); color: #a39a89;
+    font-family: var(--serif); font-size: 10px; letter-spacing: .2em; padding: 8px 13px 8px 15px;
+    text-transform: uppercase; transition: all .25s ease;
+  }
+  #gear:hover { color: #e6dcc8; border-color: var(--blood); }
+
+  #settings .panel {
+    border: 1px solid #2a2723; background: rgba(8,8,9,.94); padding: 34px 38px;
+    width: min(460px, 88vw); text-align: left;
+  }
+  #settings h3 { letter-spacing: .36em; font-weight: 400; font-size: 14px; margin: 0 0 26px; text-indent: .36em; text-align: center; }
+  #settings .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 10px; }
+  #settings .row > span { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: #8e8779; }
+  #settings .opts { display: flex; gap: 6px; }
+  #settings .opts button {
+    cursor: pointer; background: none; border: 1px solid #3a3630; color: #7d776c;
+    font-family: var(--serif); font-size: 11px; letter-spacing: .1em; padding: 7px 13px; text-transform: uppercase;
+    transition: all .2s ease;
+  }
+  #settings .opts button.on { border-color: var(--blood); color: #e6dcc8; background: rgba(184,52,42,.2); }
+  #settings .hint { font-size: 11px; color: #5f5a51; margin: 0 0 22px; line-height: 1.55; }
+  #settings .btn { display: block; margin: 6px auto 0; }
   html.touch #prompt { top: calc(50% + 46px); font-size: 13px; }
 
   #stick {
@@ -153,7 +178,7 @@
   #pause p { color: #6c665c; font-size: 13px; letter-spacing: .12em; margin: 0; }
 
   #rotate { position: fixed; inset: 0; z-index: 46; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 28px; background: #050505; color: #8e8779; letter-spacing: .22em; font-size: 12px; text-transform: uppercase; text-align: center; padding: 0 12vw; }
-  @media (orientation: portrait) { html.touch #rotate { display: flex; } }
+  @media (orientation: portrait) { html.touch-device #rotate { display: flex; } }
   #rotate .phone { width: 44px; height: 76px; border: 2px solid #4a453c; border-radius: 8px; animation: tip 2.6s ease-in-out infinite; }
   @keyframes tip { 0%, 28% { transform: rotate(0deg); } 66%, 100% { transform: rotate(90deg); } }
 
@@ -215,6 +240,30 @@
   <div class="box">
     <h3>PAUSED</h3>
     <p id="pauseHint">click the window to resume</p>
+  </div>
+</div>
+
+<button id="gear">settings</button>
+
+<div id="settings" class="screen">
+  <div class="panel">
+    <h3>SETTINGS</h3>
+    <div class="row"><span>Graphics</span>
+      <div class="opts">
+        <button data-q="low">Low</button>
+        <button data-q="medium">Med</button>
+        <button data-q="high">High</button>
+      </div>
+    </div>
+    <p class="hint" id="qHint">Full reflections and shadows</p>
+    <div class="row"><span>On-screen controls</span>
+      <div class="opts">
+        <button data-t="0">Off</button>
+        <button data-t="1">On</button>
+      </div>
+    </div>
+    <p class="hint">Stick and buttons for a phone or tablet. They can also be switched on for a PC.</p>
+    <button class="btn" id="closeSettings">Back to the hotel</button>
   </div>
 </div>
 
