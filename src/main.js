@@ -1,0 +1,819 @@
+// HOTEL 104 — playable horror demo.
+// Engine: three.js r166 + custom grade pass. All content procedural.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import * as T from './textures.js';
+import * as W from './world.js';
+import { HorrorAudio, SOUND_SLOTS } from './audio.js';
+
+const BUILD = 'v1.1.0 · ' + __BUILDTIME__;
+const PARAMS = new URLSearchParams(location.search);
+const AUTO = PARAMS.has('auto');
+const START_CHAPTER = PARAMS.get('chapter') || 'road';
+
+/* ------------------------------------------------------------------ render */
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x05070b);
+scene.fog = new THREE.FogExp2(0x05070b, 0.03);
+
+const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 400);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+
+const env = T.nightEnv();
+scene.environment = env;
+
+// flashlight
+const flash = new THREE.SpotLight(0xffe6c4, 34, 26, 0.44, 0.62, 1.4);
+flash.position.set(0.12, -0.12, 0);
+flash.castShadow = true;
+flash.shadow.mapSize.set(1024, 1024);
+flash.shadow.camera.near = 0.1;
+flash.shadow.camera.far = 26;
+flash.shadow.bias = -0.0018;
+flash.target.position.set(0.1, -0.1, -6);
+camera.add(flash);
+camera.add(flash.target);
+let flashOn = true;
+let flashFlicker = 0;
+
+/* ------------------------------------------------------------------- grade */
+
+const GradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uGrain: { value: 0.075 },
+    uVignette: { value: 1.0 },
+    uFlash: { value: 0.0 },
+    uAberr: { value: 1.0 },
+    uDesat: { value: 0.18 },
+    uFade: { value: 0.0 },
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }
+  `,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse;
+    uniform float uTime, uGrain, uVignette, uFlash, uAberr, uDesat, uFade;
+    varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+    void main(){
+      vec2 uv = vUv;
+      vec2 c = uv - 0.5;
+      float d = dot(c, c);
+      float ab = uAberr * (0.0009 + d * 0.008);
+      vec3 col;
+      col.r = texture2D(tDiffuse, uv + c * ab).r;
+      col.g = texture2D(tDiffuse, uv).g;
+      col.b = texture2D(tDiffuse, uv - c * ab).b;
+
+      // film grain
+      float n = hash(uv * vec2(1024.0, 1024.0) + fract(uTime) * 91.7);
+      col += (n - 0.5) * uGrain;
+
+      // subtle scanline / projection wobble
+      col *= 0.975 + 0.025 * sin(uv.y * 1100.0);
+
+      // vignette
+      col *= smoothstep(1.05, 0.22, d * 2.2 * uVignette);
+
+      // cold desaturation
+      float l = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(col, vec3(l) * vec3(0.92, 0.96, 1.08), uDesat);
+
+      // scare flash
+      col = mix(col, vec3(1.0, 0.93, 0.88), uFlash);
+
+      // fade to black
+      col *= (1.0 - uFade);
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+};
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.58, 0.72, 0.68);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const grade = new ShaderPass(GradeShader);
+composer.addPass(grade);
+
+/* ------------------------------------------------------------------- audio */
+
+const audio = new HorrorAudio();
+
+/* ------------------------------------------------------------------- world */
+
+const M = W.createMaterials(renderer);
+const rigs = {};
+function build(name) {
+  const rig = new W.LightRig();
+  rigs[name] = rig;
+  let lvl;
+  if (name === 'road') lvl = W.buildRoad(M, rig);
+  else if (name === 'exterior') lvl = W.buildExterior(M, rig);
+  else if (name === 'lobby') lvl = W.buildLobby(M, rig);
+  else if (name === 'corridor') lvl = W.buildCorridor(M, rig);
+  else lvl = W.buildRoom(M, rig);
+  lvl.rig = rig;
+  return lvl;
+}
+
+const levels = {
+  road: build('road'),
+  exterior: build('exterior'),
+  lobby: build('lobby'),
+  corridor: build('corridor'),
+  room: build('room'),
+};
+
+let cur = null;
+let chapter = 'none';
+
+/* ------------------------------------------------------------------ player */
+
+const player = {
+  pos: new THREE.Vector3(0, 0, 0),
+  yaw: 0, pitch: 0,
+  vel: new THREE.Vector3(),
+  eye: 1.66, radius: 0.34,
+  bobPhase: 0, lastSign: 0,
+  sprint: false, moving: 0,
+};
+
+const keys = Object.create(null);
+let locked = false;
+let dragging = false;
+
+const ui = {
+  sub: document.getElementById('sub'),
+  line: document.getElementById('line'),
+  who: document.getElementById('who'),
+  objective: document.getElementById('objective'),
+  prompt: document.getElementById('prompt'),
+  card: document.getElementById('card'),
+  fade: document.getElementById('fade'),
+  flash: document.getElementById('flash'),
+  start: document.getElementById('start'),
+  end: document.getElementById('end'),
+  endStats: document.getElementById('endStats'),
+  pause: document.getElementById('pause'),
+  fps: document.getElementById('fps'),
+  stamp: document.getElementById('stamp'),
+  loading: document.getElementById('loading'),
+};
+ui.stamp.textContent = BUILD;
+
+/* ------------------------------------------------------------------ helpers */
+
+let fadeState = null;
+function fadeTo(alpha, dur = 0.6, cb = null) {
+  fadeState = { from: grade.uniforms.uFade.value, to: alpha, dur, t: 0, cb };
+}
+
+let subTimer = 0;
+function say(text, who = '', dur = null) {
+  ui.line.textContent = text;
+  ui.who.textContent = who;
+  ui.who.style.opacity = who ? 1 : 0;
+  ui.sub.style.opacity = 1;
+  subTimer = dur ?? Math.max(2.6, Math.min(7.5, text.length * 0.055));
+}
+
+function objective(text) { ui.objective.textContent = text; }
+function prompt(text) { ui.prompt.textContent = text || ''; ui.prompt.style.opacity = text ? 1 : 0; }
+function card(text, ms = 2600) {
+  ui.card.textContent = text;
+  ui.card.style.opacity = 1;
+  setTimeout(() => { ui.card.style.opacity = 0; }, ms);
+}
+
+class Timeline {
+  constructor() { this.t = 0; this.events = []; }
+  at(time, fn) { this.events.push({ time, fn, done: false }); return this; }
+  update(dt) {
+    this.t += dt;
+    for (const e of this.events) if (!e.done && this.t >= e.time) { e.done = true; e.fn(); }
+  }
+  reset() { this.t = 0; this.events = []; }
+}
+
+let story = new Timeline();
+let tension = 0;
+let shake = 0;
+let scareFlash = 0;
+
+function scare(amount = 1) { scareFlash = Math.min(1, scareFlash + amount); shake = Math.min(1, shake + amount); }
+
+/* ------------------------------------------------------------- interactions */
+
+const ray = new THREE.Raycaster();
+ray.far = 4.2;
+const centre = new THREE.Vector2(0, 0);
+let hovered = null;
+
+function updateInteract() {
+  hovered = null;
+  if (!cur || chapter === 'road') { prompt(''); return; }
+  const cands = cur.interactables.filter((o) => o.visible && o.parent && o.parent.visible);
+  ray.setFromCamera(centre, camera);
+  const hits = ray.intersectObjects(cands, false);
+  if (hits.length) {
+    const o = hits[0].object;
+    const info = o.userData.interact;
+    if (info && hits[0].distance < info.dist) {
+      hovered = o;
+      prompt('[E]  ' + info.label);
+      return;
+    }
+  }
+  prompt('');
+}
+
+/* ------------------------------------------------------------------ physics */
+
+function collide(p, r) {
+  if (!cur) return;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const c of cur.colliders) {
+      const cx = Math.max(c.x0, Math.min(p.x, c.x1));
+      const cz = Math.max(c.z0, Math.min(p.z, c.z1));
+      const dx = p.x - cx, dz = p.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < r * r) {
+        if (d2 > 1e-7) {
+          const d = Math.sqrt(d2);
+          const push = (r - d) / d;
+          p.x += dx * push;
+          p.z += dz * push;
+        } else {
+          const tl = p.x - c.x0, tr = c.x1 - p.x, tb = p.z - c.z0, tf = c.z1 - p.z;
+          const m = Math.min(tl, tr, tb, tf);
+          if (m === tl) p.x = c.x0 - r;
+          else if (m === tr) p.x = c.x1 + r;
+          else if (m === tb) p.z = c.z0 - r;
+          else p.z = c.z1 + r;
+        }
+      }
+    }
+  }
+}
+
+/* ----------------------------------------------------------------- chapters */
+
+function clearChapter() {
+  story.reset();
+  tension = 0;
+  prompt('');
+}
+
+function enter(name) {
+  if (cur) scene.remove(cur.group);
+  cur = levels[name];
+  scene.add(cur.group);
+  scene.fog.color.setHex(cur.fog.color);
+  scene.fog.density = cur.fog.density;
+  scene.background.setHex(cur.fog.color);
+  chapter = name;
+  clearChapter();
+
+  player.pos.set(cur.spawn.x, 0, cur.spawn.z);
+  player.yaw = cur.spawn.yaw;
+  player.pitch = 0;
+  player.vel.set(0, 0, 0);
+  player.bobPhase = 0;
+
+  if (name === 'road') {
+    if (camera.parent !== cur.cameraMount) cur.cameraMount.add(camera);
+    camera.position.set(0, 0, 0);
+    camera.rotation.set(0, 0, 0);
+    flashOn = false;
+    audio.startAmbience('rain');
+    scriptRoad();
+  } else {
+    if (camera.parent !== scene) scene.add(camera);
+    flashOn = true;
+    if (name === 'exterior') { audio.startAmbience('rain'); scriptExterior(); }
+    if (name === 'lobby') { audio.startAmbience('rain'); audio.ambienceLevel(0.05); scriptLobby(); }
+    if (name === 'corridor') { audio.startAmbience('rain'); audio.ambienceLevel(0.02); scriptCorridor(); }
+    if (name === 'room') { audio.startAmbience('rain'); audio.ambienceLevel(0.03); scriptRoom(); }
+  }
+}
+
+/* ---- chapter 1: the car --------------------------------------------------- */
+
+function scriptRoad() {
+  card('CHAPTER I', 2400);
+  fadeTo(1, 0.01);
+  fadeTo(0, 1.4);
+  story.at(0.8, () => say('1:04 AM. Route 9.'));
+  story.at(4.0, () => say('You have not passed a single car in an hour.', 'YOU'));
+  story.at(8.0, () => say("Pull over, man. You're not blinking.", 'FRIEND'));
+  story.at(12.0, () => say("There's nothing to pull over *to*.", 'YOU'));
+  story.at(15.5, () => {
+    say("Then wake me when there is.", 'FRIEND');
+  });
+  story.at(17.0, () => { levels.road.doLightning(); audio.thunder(0.9); });
+  story.at(19.5, () => say('...Wait. Look at that.'));
+  story.at(23.0, () => {
+    objective('Stop at the hotel   ·   [E]');
+    say('Two hundred rooms. Every light off except one.');
+  });
+  story.at(30.0, () => { if (chapter === 'road') toExterior(); });
+  window.__skipRoad = () => { if (chapter === 'road') toExterior(); };
+}
+
+function toExterior() {
+  fadeTo(1, 0.8, () => {
+    enter('exterior');
+    fadeTo(0, 1.2);
+  });
+  audio.doorSlam(0.3);
+}
+
+/* ---- chapter 2: the car park --------------------------------------------- */
+
+function scriptExterior() {
+  card('CHAPTER II  ·  THE HOTEL', 2800);
+  objective('Get inside');
+  fadeTo(1, 0.01);
+  fadeTo(0, 1.2);
+  story.at(1.5, () => say('It has been open since 1961. It has never once been full.'));
+  story.at(6.5, () => say("The door's already open. Of course it is.", 'YOU'));
+  levels.exterior.onEnterHotel = () => {
+    if (chapter !== 'exterior') return;
+    audio.creak(0.7);
+    fadeTo(1, 0.7, () => { enter('lobby'); fadeTo(0, 1.0); });
+  };
+}
+
+/* ---- chapter 3: the lobby ------------------------------------------------ */
+
+function scriptLobby() {
+  card('CHAPTER III  ·  THE LOBBY', 2800);
+  objective('Talk to the manager');
+  fadeTo(1, 0.01);
+  fadeTo(0, 1.2);
+  const L = levels.lobby;
+  L.manager.visible = true;
+  L.key.visible = true;
+  L.elevator.open = 0;
+
+  story.at(1.2, () => say('Wet carpet. Old flowers. Something sweet underneath.'));
+  story.at(6.0, () => {
+    say('Room one-oh-four. Seventh floor.', 'MANAGER');
+    audio.creak(0.5);
+  });
+  story.at(10.5, () => say('Two hundred rooms. You are the only guest.', 'MANAGER'));
+  story.at(14.0, () => {
+    say("Don't stop on six.", 'MANAGER');
+    objective('Take the key from the desk');
+  });
+
+  L.onKey = () => {
+    if (chapter !== 'lobby' || !L.key.visible) return;
+    L.key.visible = false;
+    audio.key(0.9);
+    audio.stinger(0.5);
+    scare(0.25);
+    L.manager.visible = false;
+    objective('Call the elevator');
+    say('The manager is not behind the desk any more.', 'YOU');
+    setTimeout(() => { if (chapter === 'lobby') say('One-oh-four. Seventh floor.', 'MANAGER'); }, 4200);
+  };
+
+  L.onElevator = () => {
+    if (chapter !== 'lobby') return;
+    if (L.elevator.open > 0.5) return;
+    audio.chime(0.7);
+    audio.creak(0.8);
+    let o = 0;
+    const t0 = performance.now();
+    const anim = () => {
+      const k = Math.min(1, (performance.now() - t0) / 2200);
+      L.elevator.open = k;
+      if (k < 1) requestAnimationFrame(anim);
+      else { objective('Step into the lift'); }
+    };
+    anim();
+  };
+
+  // stepping into the lift
+  L.trigger(10.4, 13.2, -31.6, -28.4, () => {
+    if (chapter !== 'lobby' || L.elevator.open < 0.8) return;
+    L.triggered = true;
+    audio.elevatorDing && audio.elevatorDing();
+    fadeTo(1, 1.2, () => { enter('corridor'); fadeTo(0, 1.2); });
+    setTimeout(() => { if (chapter === 'corridor') card('SEVENTH FLOOR', 2600); }, 1400);
+  });
+}
+
+/* ---- chapter 4: the corridor loop --------------------------------------- */
+
+let loop = 0;
+let chase = null;
+let looping = false;
+
+function scriptCorridor() {
+  const L = levels.corridor;
+  loop = 0;
+  chase = null;
+  looping = false;
+  L.entity.visible = false;
+  L.door104.visible = false;
+  L.spill.intensity = 0;
+  L.setLoop(0);
+  // reset all lights alive
+  levels.corridor.rig.items.forEach((i) => { i.dead = false; });
+  objective('Find room 104');
+  card('SEVENTH FLOOR', 2600);
+  fadeTo(1, 0.01);
+  fadeTo(0, 1.4);
+  story.at(1.6, () => say('Seventh floor.'));
+  story.at(5.0, () => say('The carpet is newer than the rest of the hotel.'));
+  story.at(9.0, () => say('Room 104. It has to be down here.', 'YOU'));
+}
+
+function loopAgain() {
+  if (looping) return;
+  looping = true;
+  const L = levels.corridor;
+  loop++;
+  fadeTo(1, 0.45, () => {
+    player.pos.set(0, 0, -2);
+    player.yaw = 0;
+    player.vel.set(0, 0, 0);
+    L.setLoop(Math.min(loop, 3));
+    looping = false;
+    fadeTo(0, 0.7);
+  });
+  audio.creak(0.6);
+
+  const rig = L.rig;
+  if (loop === 1) {
+    rig.items.forEach((i, k) => { if (k % 5 === 0) i.dead = true; });
+    say('You were just here.', 'YOU');
+    setTimeout(() => { if (chapter === 'corridor') say('Room 104. It has to be here.'); }, 3600);
+  }
+  if (loop === 2) {
+    rig.items.forEach((i, k) => { if (k % 3 === 0) i.dead = true; });
+    L.entity.visible = true;
+    L.entity.position.set(0, 0, -50);
+    audio.whisper(0.9);
+    say('Someone is standing at the end of the hall.');
+  }
+  if (loop >= 3) {
+    rig.items.forEach((i, k) => { if (k % 2 === 0) i.dead = true; });
+    L.entity.visible = true;
+    L.entity.position.set(0, 0, -50);
+    L.door104.visible = true;
+    L.spill.intensity = 14;
+    objective('RUN BACK TO 104');
+    say('RUN.', 'YOU');
+    audio.stinger(0.9);
+    chase = { active: true, speed: 2.6 };
+  }
+}
+
+function caught() {
+  if (chase && chase.caught) return;
+  if (chase) chase.caught = true;
+  audio.stinger(1.2);
+  scare(1.0);
+  fadeTo(1, 0.18, () => {
+    player.pos.set(0, 0, -2);
+    player.yaw = 0;
+    player.vel.set(0, 0, 0);
+    const L = levels.corridor;
+    L.entity.position.set(0, 0, -50);
+    if (chase) chase.caught = false;
+    fadeTo(0, 0.9);
+  });
+  say('It put you back at the beginning.', 'YOU');
+}
+
+/* ---- chapter 5: room 104 ------------------------------------------------- */
+
+function scriptRoom() {
+  const L = levels.room;
+  L.entity.visible = false;
+  L.tv.on = false;
+  L.tv.screen.material.color.setHex(0x0a0a10);
+  card('ROOM 104', 3000);
+  objective('...');
+  fadeTo(1, 0.01);
+  fadeTo(0, 1.4);
+  audio.doorSlam(1.0);
+  scare(0.3);
+
+  story.at(1.5, () => say('The door closed on its own.'));
+  story.at(5.5, () => say('The room is warm. The bed is made.'));
+  story.at(9.5, () => {
+    say("Someone's been here.");
+    objective('Look around');
+  });
+  story.at(14.0, () => {
+    audio.tvStatic(true, 0.22);
+    L.tv.on = true;
+    L.tv.screen.material.color.setHex(0xffffff);
+    audio.creak(0.7);
+    say('The television is on. There is no cable out here.');
+  });
+  story.at(20.0, () => {
+    L.entity.visible = true;
+    L.entity.position.set(0, 0, 2.6);
+    audio.breath(0.9);
+    say('The mirror is wrong.');
+    objective('Do not turn around');
+  });
+  story.at(30.0, () => {
+    if (chapter === 'room') {
+      L.tv.on = false;
+      audio.tvStatic(false);
+      audio.doorSlam(1.2);
+      audio.stinger(1.1);
+      scare(0.8);
+      fadeTo(1, 1.6, () => showEnd());
+    }
+  });
+}
+
+/* ------------------------------------------------------------------- ending */
+
+function showEnd() {
+  const L = levels.room;
+  L.entity.visible = false;
+  ui.endStats.innerHTML =
+    `Loops survived: <b>${loop + 1}</b><br>` +
+    `Floor: <b>7</b> · Room: <b>104</b> · Guests: <b>2</b>`;
+  ui.end.classList.add('show');
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
+/* -------------------------------------------------------------------- input */
+
+addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'KeyE') {
+    if (chapter === 'road' && window.__skipRoad) window.__skipRoad();
+    else if (hovered && hovered.userData.interact) hovered.userData.interact.cb();
+  }
+  if (e.code === 'KeyF') { flashOn = !flashOn; audio.chime(0.15); }
+  if (e.code === 'KeyR') { if (chapter === 'corridor') { loopAgain(); } }
+  if (e.code === 'Escape') { ui.pause.classList.toggle('show'); }
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+canvas.addEventListener('mousedown', (e) => {
+  if (!locked) {
+    canvas.requestPointerLock?.();
+    dragging = true;
+  }
+});
+addEventListener('mouseup', () => { dragging = false; });
+
+addEventListener('mousemove', (e) => {
+  if (!locked && !dragging) return;
+  const s = 0.0022;
+  player.yaw -= e.movementX * s;
+  player.pitch -= e.movementY * s;
+  player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch));
+});
+
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === canvas;
+  if (!locked && chapter !== 'none') ui.pause.classList.add('show');
+  if (locked) ui.pause.classList.remove('show');
+});
+
+addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  bloom.setSize(window.innerWidth, window.innerHeight);
+});
+
+/* ---------------------------------------------------------------- main loop */
+
+let last = performance.now();
+let tGlobal = 0;
+let fpsAcc = 0, fpsN = 0, fpsT = 0;
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  tGlobal += dt;
+
+  if (fadeState) {
+    fadeState.t += dt;
+    const k = Math.min(1, fadeState.t / fadeState.dur);
+    grade.uniforms.uFade.value = fadeState.from + (fadeState.to - fadeState.from) * k;
+    if (k >= 1) { const cb = fadeState.cb; fadeState = null; if (cb) cb(); }
+  }
+
+  story.update(dt);
+
+  // subtitles fade
+  if (subTimer > 0) {
+    subTimer -= dt;
+    if (subTimer <= 0) { ui.sub.style.opacity = 0; ui.who.style.opacity = 0; }
+  }
+
+  if (chapter !== 'none') {
+    // ---------- movement (walking chapters)
+    if (chapter !== 'road') {
+      const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+      const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+      const wish = new THREE.Vector3();
+      if (keys.KeyW || keys.ArrowUp) wish.add(fwd);
+      if (keys.KeyS || keys.ArrowDown) wish.sub(fwd);
+      if (keys.KeyD || keys.ArrowRight) wish.add(right);
+      if (keys.KeyA || keys.ArrowLeft) wish.sub(right);
+      player.sprint = !!(keys.ShiftLeft || keys.ShiftRight);
+      const target = player.sprint ? 5.6 : 3.0;
+      if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(target);
+      player.vel.lerp(wish, Math.min(1, dt * 11));
+      player.pos.addScaledVector(player.vel, dt);
+      collide(player.pos, player.radius);
+      player.moving = Math.min(1, player.vel.length() / 3);
+
+      // head bob + footsteps
+      const bobSpeed = player.sprint ? 12.5 : 8.2;
+      player.bobPhase += dt * bobSpeed * player.moving;
+      const sign = Math.sign(Math.sin(player.bobPhase));
+      if (sign !== player.lastSign && player.moving > 0.35) {
+        player.lastSign = sign;
+        audio.footstep(cur?.surface || 'carpet');
+      }
+      const bobY = Math.sin(player.bobPhase) * (player.sprint ? 0.055 : 0.032) * player.moving;
+      const bobX = Math.cos(player.bobPhase * 0.5) * 0.022 * player.moving;
+
+      camera.position.set(
+        player.pos.x + right.x * bobX,
+        player.eye + bobY,
+        player.pos.z + right.z * bobX
+      );
+      camera.rotation.set(player.pitch, player.yaw, Math.sin(player.bobPhase * 0.5) * 0.006 * player.moving);
+
+      // triggers
+      for (const tr of cur.triggers) {
+        if (tr.fired) continue;
+        if (player.pos.x > tr.x0 && player.pos.x < tr.x1 && player.pos.z > tr.z0 && player.pos.z < tr.z1) {
+          tr.fired = true;
+          tr.cb();
+        }
+      }
+    }
+
+    // ---------- corridor loop + chase
+    if (chapter === 'corridor') {
+      const L = levels.corridor;
+      if (player.pos.z < -51) loopAgain();
+
+      if (chase && chase.active) {
+        const e = L.entity;
+        const dir = new THREE.Vector3(player.pos.x - e.position.x, 0, player.pos.z - e.position.z);
+        const dist = dir.length();
+        if (dist > 0.001) {
+          dir.normalize();
+          e.position.addScaledVector(dir, chase.speed * dt);
+        }
+        tension = Math.max(tension, 1 - Math.min(1, dist / 40));
+        if (dist < 1.15) caught();
+      } else if (L.entity.visible) {
+        const d = Math.abs(player.pos.z - L.entity.position.z);
+        tension = Math.max(tension, Math.min(1, (52 - d) / 60));
+      }
+    }
+
+    // ---------- room 104 mirror scare
+    if (chapter === 'room') {
+      const L = levels.room;
+      if (L.entity.visible) {
+        const toE = new THREE.Vector3().subVectors(L.entity.position, player.pos);
+        const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+        const dot = toE.clone().normalize().dot(fwd);
+        tension = Math.max(tension, 0.55);
+        if (dot > 0.9 && toE.length() < 7) {
+          L.entity.visible = false;
+          audio.stinger(1.0);
+          scare(0.9);
+          say('Nothing there. The mirror still shows it.', 'YOU');
+        }
+      }
+    }
+
+    // ---------- lights + level updates
+    if (cur) {
+      cur.tick(dt, tGlobal, camera.position);
+      if (cur.rig) cur.rig.update(camera.position, tGlobal, chapter === 'exterior' ? 5 : 7);
+    }
+
+    updateInteract();
+  }
+
+  // ---------- flashlight flicker
+  if (flashOn) {
+    flashFlicker = Math.max(0, flashFlicker - dt * 2);
+    const base = 34;
+    let v = base;
+    if (Math.sin(tGlobal * 13.7) * Math.sin(tGlobal * 3.1) > 0.965) v *= 0.25;
+    if (chapter === 'corridor' && loop >= 3) v *= 0.85 + Math.sin(tGlobal * 21) * 0.15;
+    if (flashFlicker > 0) v *= 1 - flashFlicker * 0.8;
+    flash.intensity = v;
+    flash.visible = true;
+  } else {
+    flash.visible = false;
+  }
+
+  // ---------- audio
+  audio.tick(dt, chapter === 'corridor' || chapter === 'room' ? Math.max(tension, 0.25) : tension * 0.4);
+
+  // ---------- post uniforms
+  scareFlash = Math.max(0, scareFlash - dt * 1.8);
+  shake = Math.max(0, shake - dt * 2.2);
+  grade.uniforms.uTime.value = tGlobal;
+  grade.uniforms.uFlash.value = scareFlash * 0.85;
+  grade.uniforms.uAberr.value = 1 + scareFlash * 6 + tension * 1.5;
+  grade.uniforms.uGrain.value = 0.06 + tension * 0.05;
+  grade.uniforms.uVignette.value = 1 + tension * 0.35;
+  bloom.strength = 0.58 + scareFlash * 0.5;
+
+  // camera shake
+  if (shake > 0.001) {
+    camera.position.x += (Math.random() - 0.5) * shake * 0.09;
+    camera.position.y += (Math.random() - 0.5) * shake * 0.09;
+  }
+
+  // ---------- render
+  composer.render();
+
+  // ---------- fps
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc > 0.5) { fpsT = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; ui.fps.textContent = fpsT + ' fps'; }
+
+  requestAnimationFrame(frame);
+}
+
+/* -------------------------------------------------------------------- boot */
+
+async function startGame() {
+  ui.start.classList.remove('show');
+  audio.init().catch((e) => console.warn('audio init failed', e));
+  loadOptionalSounds();          // never blocks the first frame
+  canvas.requestPointerLock?.();
+  enter(START_CHAPTER);
+  requestAnimationFrame(frame);
+}
+
+/** If ./sounds/<name>.(ogg|mp3|wav) exists next to the HTML, use it instead of the synth. */
+async function loadOptionalSounds() {
+  if (!audio.ready) return;
+  // fetch() cannot read file:// URLs — serve the folder over http:// to use real audio files
+  if (location.protocol === 'file:') return;
+  const exts = ['ogg', 'mp3', 'wav'];
+  let found = 0;
+  for (const name of SOUND_SLOTS) {
+    for (const ext of exts) {
+      try {
+        const r = await fetch(`sounds/${name}.${ext}`);
+        if (!r.ok) continue;
+        const ab = await r.arrayBuffer();
+        audio.files[name] = await audio.ctx.decodeAudioData(ab);
+        found++;
+        break;
+      } catch (e) { /* missing is fine */ }
+    }
+  }
+  if (found) console.log(`[audio] using ${found} external sound file(s)`);
+}
+
+ui.loading.style.display = 'none';
+ui.start.classList.add('show');
+document.getElementById('begin').addEventListener('click', startGame);
+document.getElementById('again').addEventListener('click', () => location.reload());
+
+if (AUTO) { ui.start.classList.remove('show'); enter(START_CHAPTER); requestAnimationFrame(frame); }
+
+// expose a couple of handles for debugging from the console
+window.TSFD = window.HOTEL = { scene, camera, renderer, levels, enter, player, audio, fadeTo, flash, bloom,
+  get fade() { return fadeState; }, get chapter() { return chapter; }, get loop() { return loop; } };

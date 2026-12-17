@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<title>The Survival for Dimensions — playable horror demo</title>
+<style>
+  :root {
+    --ink: #d9d2c4;
+    --dim: #8a8478;
+    --blood: #b8342a;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden; background: #000;
+    font-family: var(--serif); color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  #c { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+
+  #crosshair {
+    position: absolute; left: 50%; top: 50%; width: 5px; height: 5px;
+    margin: -2.5px 0 0 -2.5px; border-radius: 50%;
+    background: rgba(220, 210, 195, 0.42);
+    box-shadow: 0 0 6px rgba(0,0,0,0.9);
+    transition: transform .18s ease, background .18s ease;
+  }
+  #prompt {
+    position: absolute; left: 50%; top: calc(50% + 34px); transform: translateX(-50%);
+    font-size: 15px; letter-spacing: .14em; text-transform: uppercase;
+    color: #e8dfcd; text-shadow: 0 2px 10px #000, 0 0 20px #000;
+    opacity: 0; transition: opacity .2s ease; white-space: nowrap;
+  }
+
+  #objective {
+    position: absolute; left: 34px; top: 30px; max-width: 42vw;
+    font-size: 14px; letter-spacing: .16em; text-transform: uppercase;
+    color: var(--dim); text-shadow: 0 2px 12px #000;
+  }
+  #objective::before {
+    content: ""; display: block; width: 34px; height: 1px;
+    background: var(--blood); margin-bottom: 10px; opacity: .8;
+  }
+
+  #sub {
+    position: absolute; left: 50%; bottom: 11vh; transform: translateX(-50%);
+    width: min(760px, 84vw); text-align: center;
+    font-size: clamp(17px, 2.1vw, 25px); line-height: 1.45;
+    color: #efe6d4; text-shadow: 0 3px 18px #000, 0 0 40px rgba(0,0,0,.9);
+    opacity: 0; transition: opacity .5s ease;
+  }
+  #who {
+    display: block; font-size: 12px; letter-spacing: .34em; text-transform: uppercase;
+    color: var(--blood); margin-bottom: 10px; opacity: 0; transition: opacity .4s ease;
+  }
+
+  #card {
+    position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%);
+    font-size: clamp(22px, 3.6vw, 46px); letter-spacing: .5em; text-indent: .5em;
+    text-transform: uppercase; color: #efe6d4; opacity: 0;
+    transition: opacity 1.4s ease; text-shadow: 0 4px 30px #000; white-space: nowrap;
+  }
+
+  #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 30; }
+  #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 31; }
+
+  #meta { position: absolute; right: 22px; bottom: 18px; text-align: right; font-size: 11px; letter-spacing: .12em; color: #4d4a44; }
+  #fps { color: #3d3a35; }
+  #stamp { color: #33312d; }
+
+  /* ---------- overlays ---------- */
+  .screen {
+    position: fixed; inset: 0; z-index: 40; display: none;
+    align-items: center; justify-content: center; flex-direction: column;
+    background: radial-gradient(ellipse at 50% 40%, #0d0c0b 0%, #000 70%);
+    text-align: center; padding: 6vw;
+  }
+  .screen.show { display: flex; }
+
+  #start h1 {
+    font-size: clamp(30px, 5.4vw, 82px); letter-spacing: .13em; margin: 0 0 10px;
+    line-height: 1.12; text-transform: uppercase; max-width: 92vw;
+    font-weight: 400; color: #e6dcc8; text-indent: .13em;
+    text-shadow: 0 0 60px rgba(180, 60, 40, .25), 0 0 140px rgba(120, 30, 20, .2);
+  }
+  #start .sub {
+    font-size: clamp(11px, 1.2vw, 14px); letter-spacing: .55em; text-transform: uppercase;
+    color: var(--blood); margin-bottom: 42px; text-indent: .55em;
+  }
+  #start p { max-width: 620px; color: #8e8779; font-size: 15px; line-height: 1.75; margin: 0 0 34px; }
+  .btn {
+    pointer-events: auto; cursor: pointer; background: none; color: #e6dcc8;
+    border: 1px solid #4a453c; padding: 15px 46px; font-family: var(--serif);
+    font-size: 14px; letter-spacing: .34em; text-transform: uppercase;
+    transition: all .3s ease; text-indent: .34em;
+  }
+  .btn:hover { border-color: var(--blood); color: #fff; box-shadow: 0 0 40px rgba(184,52,42,.25) inset; }
+  .keys {
+    margin-top: 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 10px 26px; max-width: 620px; font-size: 12px; letter-spacing: .14em;
+    color: #5f5a51; text-transform: uppercase;
+  }
+  .keys b { color: #a39a89; font-weight: 400; }
+
+  #end h2 { font-size: clamp(28px, 5vw, 60px); letter-spacing: .28em; font-weight: 400; margin: 0 0 20px; text-indent: .28em; }
+  #end p { color: #8e8779; max-width: 560px; line-height: 1.8; font-size: 15px; }
+  #endStats { color: #a39a89; font-size: 13px; letter-spacing: .18em; text-transform: uppercase; margin: 26px 0 34px; line-height: 2.1; }
+  #endStats b { color: #e6dcc8; font-weight: 400; }
+
+  #pause .box { border: 1px solid #2a2723; padding: 40px 60px; background: rgba(0,0,0,.6); }
+  #pause h3 { letter-spacing: .4em; font-weight: 400; font-size: 18px; margin: 0 0 14px; text-indent: .4em; }
+  #pause p { color: #6c665c; font-size: 13px; letter-spacing: .12em; margin: 0; }
+
+  #loading { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: #000; color: #4d4a44; letter-spacing: .4em; font-size: 12px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div id="crosshair"></div>
+  <div id="prompt"></div>
+  <div id="objective"></div>
+  <div id="sub"><span id="who"></span><span id="line"></span></div>
+  <div id="card"></div>
+  <div id="meta"><div id="fps"></div><div id="stamp"></div></div>
+</div>
+
+<div id="fade"></div>
+<div id="flash"></div>
+
+<div id="start" class="screen">
+  <h1>The Survival<br />for Dimensions</h1>
+  <div class="sub">a playable horror demo · chapter one: hotel 104</div>
+  <p>
+    One A.M. on Route 9. Two hundred rooms. One key.<br />
+    The seventh floor does not want you to leave it.
+  </p>
+  <button class="btn" id="begin">Check in</button>
+  <div class="keys">
+    <div><b>W A S D</b> move</div>
+    <div><b>Mouse</b> look</div>
+    <div><b>Shift</b> run</div>
+    <div><b>E</b> interact</div>
+    <div><b>F</b> flashlight</div>
+    <div><b>Esc</b> pause</div>
+  </div>
+</div>
+
+<div id="end" class="screen">
+  <h2>DEMO ENDS</h2>
+  <p>The loop is not the hotel's. It is yours.</p>
+  <div id="endStats"></div>
+  <button class="btn" id="again">Check in again</button>
+</div>
+
+<div id="pause" class="screen">
+  <div class="box">
+    <h3>PAUSED</h3>
+    <p>click the window to resume</p>
+  </div>
+</div>
+
+<div id="loading">BUILDING THE HOTEL…</div>
+
+<script>/*__BUNDLE__*/</script>
+</body>
+</html>

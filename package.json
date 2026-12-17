@@ -1,0 +1,26 @@
+{
+  "name": "the-survival-for-dimensions",
+  "version": "1.1.0",
+  "description": "The Survival for Dimensions — a single-file WebGL horror game. Chapter one: Hotel 104.",
+  "type": "module",
+  "main": "build.mjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "serve": "python3 -m http.server 8000"
+  },
+  "keywords": [
+    "game",
+    "horror",
+    "webgl",
+    "threejs",
+    "procedural"
+  ],
+  "private": true,
+  "license": "UNLICENSED",
+  "dependencies": {
+    "three": "0.166.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
