@@ -13,7 +13,7 @@ import * as T from './textures.js';
 import * as W from './world.js';
 import { HorrorAudio, SOUND_SLOTS } from './audio.js';
 
-const BUILD = 'v1.8.0 · ' + __BUILDTIME__;
+const BUILD = 'v1.9.0 · ' + __BUILDTIME__;
 const PARAMS = new URLSearchParams(location.search);
 const AUTO = PARAMS.has('auto');
 const START_CHAPTER = PARAMS.get('chapter') || 'road';
@@ -476,7 +476,7 @@ function applyQuality(name, save = true) {
   }
   const useModel = hotelLoaded && qualityName !== 'low';
   hotelRoot.visible = useModel;
-  for (const m of levels.exterior.shell || []) m.visible = !useModel;
+  if (levels.exterior.facade) levels.exterior.facade.visible = !useModel;
   bloom.enabled = q.bloom;
   postOn = q.post;
   lightBudget = q.lights;
@@ -862,7 +862,7 @@ let hotelEntered = false;
 function setupLobby() {
   const L = levels.lobby;
   L.manager.visible = true;
-  L.key.visible = false;
+  L.key.visible = true;
   L.elevator.open = 0;
   L.blackedOut = false;
   hotelEntered = false;
@@ -1272,7 +1272,7 @@ function frame(now) {
     if (hotelLoaded) {
       const inside = player.pos.z < -39.5;
       hotelRoot.visible = qualityName !== 'low' && !inside;
-      for (const m of levels.exterior.shell || []) m.visible = qualityName === 'low';
+      if (levels.exterior.facade) levels.exterior.facade.visible = !hotelRoot.visible;
     }
 
     // ---------- the lift opens by itself as you walk up to it

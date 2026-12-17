@@ -13,10 +13,10 @@ export function createMaterials(renderer) {
   const std = (o) => new THREE.MeshStandardMaterial(o);
   const M = {};
 
-  M.marbleFloor = std({ map: T.marbleFloor(7, 6), roughness: 0.16, metalness: 0.06 });
+  M.marbleFloor = std({ map: T.marbleFloor(7, 6), roughness: 0.42, metalness: 0.04, envMapIntensity: 0.3 });
   M.marbleOverlay = std({
-    map: T.marbleFloor(7, 6), roughness: 0.22, metalness: 0.02,
-    transparent: true, opacity: 0.5, depthWrite: false,
+    map: T.marbleFloor(7, 6), roughness: 0.55, metalness: 0.02, envMapIntensity: 0.22,
+    transparent: true, opacity: 0.74, depthWrite: false,
   });
   M.marbleWall = std({ map: T.marbleFloor(3, 2), roughness: 0.3, metalness: 0.05, color: 0x8f8f96 });
   M.wallpaper = std({ map: T.wallpaper(4, 2), roughness: 0.82, metalness: 0.0 });
@@ -26,11 +26,11 @@ export function createMaterials(renderer) {
   M.woodDark = std({ map: T.woodPlanks(3, 3, true), roughness: 0.5, metalness: 0.08 });
   M.concrete = std({ map: T.concrete(10, 10, 0.8), roughness: 0.85, metalness: 0.02, color: 0x9ba1ab });
   M.facade = std({ map: T.concrete(16, 9, 1.6), roughness: 0.9, metalness: 0.02, color: 0xbcc3ce });
-  M.asphalt = std({ map: T.concrete(40, 40, 0.45), roughness: 0.34, metalness: 0.28, color: 0x9aa0ad });
+  M.asphalt = std({ map: T.concrete(40, 40, 0.45), roughness: 0.78, metalness: 0.04, color: 0x9aa0ad, envMapIntensity: 0.25 });
   M.ceiling = std({ map: T.ceilingTile(8, 10), roughness: 0.9 });
   M.metal = std({ color: 0x2b2d31, roughness: 0.38, metalness: 0.92 });
   M.steel = std({ color: 0x9aa0a6, roughness: 0.28, metalness: 1.0 });
-  M.brass = std({ color: 0xb08a3e, roughness: 0.32, metalness: 1.0 });
+  M.brass = std({ color: 0xb08a3e, roughness: 0.5, metalness: 0.85 });
   M.black = std({ color: 0x0a0a0c, roughness: 0.85, metalness: 0.1 });
   M.fabric = std({ color: 0x2a1f1c, roughness: 0.95 });
   M.sheet = std({ color: 0x8d8b84, roughness: 0.9 });
@@ -45,7 +45,7 @@ export function createMaterials(renderer) {
   M.aniso = renderer.capabilities.getMaxAnisotropy();
   for (const k in M) {
     const v = M[k];
-    if (v && v.isMaterial) { v.envMapIntensity = v.envMapIntensity ?? 0.7; }
+    if (v && v.isMaterial) { v.envMapIntensity = v.envMapIntensity ?? 0.35; }
   }
   return M;
 }
@@ -567,7 +567,7 @@ export function buildExterior(M, rig) {
 
   // the highway the car came in on — the hotel sits off to its left
   const hwy = new THREE.MeshStandardMaterial({
-    map: T.concrete(4, 40, 0.4), roughness: 0.44, metalness: 0.16, color: 0xa9b2c0,
+    map: T.concrete(4, 40, 0.4), roughness: 0.72, metalness: 0.04, color: 0xa9b2c0, envMapIntensity: 0.3,
   });
   L.plane(11, 130, hwy, 20, 0.012, -12);
   const edgeMat = new THREE.MeshStandardMaterial({ color: 0xd9d2b8, roughness: 0.7, emissive: 0x3a3628 });
@@ -580,6 +580,44 @@ export function buildExterior(M, rig) {
   drive.position.set(12.5, 0.008, -22);
   drive.receiveShadow = true;
   L.group.add(drive);
+
+  // roadside grass, swaying in the wind
+  const bladeGeo = new THREE.PlaneGeometry(0.055, 0.34, 1, 3);
+  bladeGeo.translate(0, 0.17, 0);
+  const grassMat = new THREE.MeshStandardMaterial({ color: 0x4a5c2c, roughness: 0.95, side: THREE.DoubleSide, envMapIntensity: 0.25 });
+  grassMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = { value: 0 };
+    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace(
+      '#include <begin_vertex>',
+      ['#include <begin_vertex>',
+       'float ph = instanceMatrix[3][0] * 0.8 + instanceMatrix[3][2] * 0.6;',
+       'float bend = pow(max(transformed.y, 0.0), 1.5);',
+       'transformed.x += sin(uTime * 1.6 + ph) * bend * 0.45;',
+       'transformed.z += cos(uTime * 1.25 + ph * 1.3) * bend * 0.3;'].join('\n')
+    );
+    grassMat.userData.sh = sh;
+  };
+  const tufts = 2200;
+  const grass = new THREE.InstancedMesh(bladeGeo, grassMat, tufts);
+  const gd = new THREE.Object3D();
+  for (let i = 0; i < tufts; i++) {
+    let gx, gz;
+    if (i % 3 !== 0) {
+      gx = 20 + (Math.random() > 0.5 ? 1 : -1) * (5.6 + Math.random() * 10);
+      gz = -70 + Math.random() * 112;
+    } else {
+      gx = (Math.random() - 0.5) * 62;
+      gz = -38 + Math.random() * 20;
+    }
+    gd.position.set(gx, 0, gz);
+    gd.rotation.y = Math.random() * Math.PI;
+    gd.scale.set(0.8 + Math.random() * 0.8, 0.7 + Math.random() * 0.8, 1);
+    gd.updateMatrix();
+    grass.setMatrixAt(i, gd.matrix);
+  }
+  grass.instanceMatrix.needsUpdate = true;
+  L.group.add(grass);
+  L.grassMat = grassMat;
 
   // moonlight + two uplights washing the facade
   const moon = new THREE.DirectionalLight(0x93b0d8, 1.5);
@@ -594,6 +632,13 @@ export function buildExterior(M, rig) {
   }
 
   // building
+  // every procedural piece of the facade lives in one group, so the 3D hotel
+  // can replace it wholesale without leaving bands or a sign floating in front
+  L.facade = new THREE.Group();
+  L.group.add(L.facade);
+  const outerGroup = L.group;
+  L.group = L.facade;
+
   // a shell, so there is an inside to walk into (hidden when the 3D hotel loads)
   L.shell = [
     L.box(35.2, 34, 0.6, M.facade, -19.4, 0, -39, { solid: false }),
@@ -646,6 +691,8 @@ export function buildExterior(M, rig) {
   L.box(11, 0.5, 4.2, M.concrete, 0, 4.4, -37.2, { solid: false });
   for (const s of [-1, 1]) L.box(0.6, 4.4, 0.6, M.concrete, s * 5.0, 0, -36.0, { solid: true });
   for (let i = 0; i < 3; i++) L.box(9, 0.16, 1.2, M.marbleWall, 0, i * 0.16, -35.4 - i * 0.9, { solid: false });
+
+  L.group = outerGroup;   // doors are theirs to keep
 
   // the front doors: solid, old, hinged — and you have to open them
   L.frontDoors = [];
@@ -712,8 +759,8 @@ export function buildExterior(M, rig) {
   L.group.add(washLight);
   rig.add(washLight, 320, { flicker: 0.05, speed: 1.7, always: true });
 
-  // stone threshold so the doors do not look like they float
-  L.box(3.6, 0.06, 0.5, M.marbleWall, 0, 0, -38.5);
+  // a thin dark saddle under the doors — not a plank across them
+  L.box(3.5, 0.03, 0.22, new THREE.MeshStandardMaterial({ color: 0x1a1712, roughness: 0.9 }), 0, 0, -38.5);
   L.doorsOpen = false;
   const cdL = { x0: -1.72, x1: -0.01, z0: -38.62, z1: -38.38 };
   const cdR = { x0: 0.01, x1: 1.72, z0: -38.62, z1: -38.38 };
@@ -732,6 +779,7 @@ export function buildExterior(M, rig) {
   L.group.add(doorLight);
   rig.add(doorLight, 26, { flicker: 0.12, speed: 3 });
 
+  L.group = L.facade;
   // signs
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(15, 5.4), new THREE.MeshBasicMaterial({
     map: T.textTex('HOTEL', { w: 1024, h: 384, fg: '#ffcf9a', glow: 55 }),
@@ -802,8 +850,8 @@ export function buildExterior(M, rig) {
 
   // wet reflections: mirror-ish puddles
   for (let i = 0; i < 5; i++) {
-    const puddleMat = new THREE.MeshStandardMaterial({ color: 0x0a0c10, roughness: 0.06, metalness: 0.9, envMapIntensity: 1.6 });
-    puddleMat.userData.baseMetal = 0.9;
+    const puddleMat = new THREE.MeshStandardMaterial({ color: 0x0e1116, roughness: 0.28, metalness: 0.45, envMapIntensity: 0.7 });
+    puddleMat.userData.baseMetal = 0.45;
     L.wetMats.push(puddleMat);
     const p = new THREE.Mesh(
       new THREE.CircleGeometry(1.6 + Math.random() * 2.4, 18),
@@ -814,6 +862,7 @@ export function buildExterior(M, rig) {
     L.group.add(p);
   }
 
+  L.group = outerGroup;
   const dust = makeDust(700, 60, 8, 0.05);
   dust.position.set(0, 0, -18);
   L.group.add(dust);
@@ -834,6 +883,7 @@ export function buildExterior(M, rig) {
 
   L.onUpdate((dt, t) => {
     animateDust(dust, t);
+    if (L.grassMat && L.grassMat.userData.sh) L.grassMat.userData.sh.uniforms.uTime.value = t;
     // the front doors swing on their hinges
     if (L.frontDoors) {
       for (const d of L.frontDoors) {
@@ -874,7 +924,7 @@ export function buildLobby(M, rig) {
 
   // floor: mirror + marble overlay = polished stone with real reflections
   const mirror = new Reflector(new THREE.PlaneGeometry(W, D), {
-    clipBias: 0.003, textureWidth: Q.refl, textureHeight: Q.refl, color: 0x53535e,
+    clipBias: 0.003, textureWidth: Q.refl, textureHeight: Q.refl, color: 0x2c2c33,
   });
   mirror.rotation.x = -Math.PI / 2;
   mirror.position.set(0, 0.005, cz);
@@ -923,7 +973,7 @@ export function buildLobby(M, rig) {
   // reception desk
   const deskZ = -41.6;
   L.box(9, 1.15, 1.3, M.woodDark, 0, 0, deskZ, { solid: true });
-  L.box(9.4, 0.12, 1.5, M.brass, 0, 1.15, deskZ);
+  L.box(9.4, 0.12, 1.5, new THREE.MeshStandardMaterial({ map: T.woodPlanks(8, 1, true), color: 0x6a4a2c, roughness: 0.62, metalness: 0.03, envMapIntensity: 0.25 }), 0, 1.15, deskZ);
   L.box(9.2, 0.9, 0.1, M.wood, 0, 0.15, deskZ - 0.7);
 
   // key cubbies behind desk
@@ -1144,7 +1194,7 @@ export function buildLobby(M, rig) {
 
   // the key
   // a velvet tray, so there is something to see the key against
-  L.box(0.62, 0.03, 0.44, new THREE.MeshStandardMaterial({ color: 0x3a0d12, roughness: 0.95 }), 0.9, 1.16, deskZ - 0.2);
+  L.box(0.62, 0.03, 0.44, new THREE.MeshStandardMaterial({ color: 0x5a1018, roughness: 0.95 }), 0.9, 1.21, deskZ - 0.2);
   const keyG = new THREE.Group();
   const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.3), M.brass);
   const bow = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.017, 8, 14), M.brass);
@@ -1158,11 +1208,12 @@ export function buildLobby(M, rig) {
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
   );
   keyG.add(shaft, bow, tooth, keyHit);
-  L.keyHome = new THREE.Vector3(0.9, 1.24, deskZ - 0.2);
+  L.keyHome = new THREE.Vector3(0.9, 1.29, deskZ - 0.2);
   L.keyHand = new THREE.Vector3(0.32, 1.16, deskZ - 1.15);
-  keyG.position.copy(L.keyHand);
-  keyG.rotation.y = 0.6;
-  keyG.visible = false;          // he has it in his hand until he puts it down
+  keyG.position.copy(L.keyHome);
+  keyG.rotation.y = 1.1;
+  keyG.scale.setScalar(1.5);
+  keyG.visible = true;
   L.keyDrop = 0;
   L.group.add(keyG);
   const keyLight = new THREE.PointLight(0xffd9a0, 2.2, 2.4, 2);
@@ -1170,7 +1221,7 @@ export function buildLobby(M, rig) {
   keyLight.position.y += 0.12;
   L.group.add(keyLight);
   L.key = keyG;
-  L.startKeyDrop = () => { L.key.visible = true; if (L.keyDrop === 0) L.keyDrop = 0.001; };
+  L.startKeyDrop = () => { L.key.visible = true; };
   L.interact(keyG, 'Take the key', () => L.onKey && L.onKey(), 3.4);
 
   // lift call panel — stands proud of the wainscot so the ray can actually reach it
