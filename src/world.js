@@ -597,24 +597,33 @@ export function buildExterior(M, rig) {
     );
     grassMat.userData.sh = sh;
   };
-  const tufts = 2200;
-  const grass = new THREE.InstancedMesh(bladeGeo, grassMat, tufts);
+  // grass grows in clumps beside the road — never on the road, and never inside
+  // the hotel, the lobby or the lift shaft
   const gd = new THREE.Object3D();
-  for (let i = 0; i < tufts; i++) {
-    let gx, gz;
-    if (i % 3 !== 0) {
-      gx = 20 + (Math.random() > 0.5 ? 1 : -1) * (5.6 + Math.random() * 10);
-      gz = -70 + Math.random() * 112;
-    } else {
-      gx = (Math.random() - 0.5) * 62;
-      gz = -38 + Math.random() * 20;
+  const gMats = [];
+  for (let c = 0; c < 44; c++) {
+    const side = c % 2 ? 1 : -1;
+    const cx = 20 + side * (6.2 + Math.random() * 13);
+    const cz = -72 + Math.random() * 114;
+    const n = 26 + Math.floor(Math.random() * 34);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * (1.2 + Math.random() * 2.4);
+      const gx = cx + Math.cos(a) * r;
+      const gz = cz + Math.sin(a) * r;
+      if (gx > -15 && gx < 18 && gz < -30) continue;   // hotel + lobby + lift
+      if (Math.abs(gx - 20) < 5.7) continue;           // the road itself
+      if (gz > 40 || gz < -74) continue;
+      gd.position.set(gx, 0, gz);
+      gd.rotation.y = Math.random() * Math.PI;
+      const sc = 0.7 + Math.random() * 0.7;
+      gd.scale.set(sc, 0.7 + Math.random() * 0.9, 1);
+      gd.updateMatrix();
+      gMats.push(gd.matrix.clone());
     }
-    gd.position.set(gx, 0, gz);
-    gd.rotation.y = Math.random() * Math.PI;
-    gd.scale.set(0.8 + Math.random() * 0.8, 0.7 + Math.random() * 0.8, 1);
-    gd.updateMatrix();
-    grass.setMatrixAt(i, gd.matrix);
   }
+  const grass = new THREE.InstancedMesh(bladeGeo, grassMat, gMats.length);
+  gMats.forEach((m, i) => grass.setMatrixAt(i, m));
   grass.instanceMatrix.needsUpdate = true;
   L.group.add(grass);
   L.grassMat = grassMat;
@@ -680,9 +689,6 @@ export function buildExterior(M, rig) {
   L.group.add(wins);
 
   // floor bands, cornice and plinth — this is what gives the facade its scale
-  for (let r = 0; r < 8; r++) {
-    L.box(72, 0.34, 0.55, M.marbleWall, 0, 8.85 + r * 3.2, -38.75);
-  }
   L.box(74.5, 1.0, 1.3, M.marbleWall, 0, 34, -38.5);
   L.box(74.5, 1.3, 0.9, M.concrete, 0, 0, -38.8);
   const flickerWin = litIdx[0] ?? 0;

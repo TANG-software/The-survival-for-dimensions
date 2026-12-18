@@ -13,7 +13,7 @@ import * as T from './textures.js';
 import * as W from './world.js';
 import { HorrorAudio, SOUND_SLOTS } from './audio.js';
 
-const BUILD = 'v1.9.0 · ' + __BUILDTIME__;
+const BUILD = 'v1.10.0 · ' + __BUILDTIME__;
 const PARAMS = new URLSearchParams(location.search);
 const AUTO = PARAMS.has('auto');
 const START_CHAPTER = PARAMS.get('chapter') || 'road';
@@ -474,7 +474,7 @@ function applyQuality(name, save = true) {
       (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.needsUpdate = true; });
     });
   }
-  const useModel = hotelLoaded && qualityName !== 'low';
+  const useModel = hotelLoaded;
   hotelRoot.visible = useModel;
   if (levels.exterior.facade) levels.exterior.facade.visible = !useModel;
   bloom.enabled = q.bloom;
@@ -1271,7 +1271,7 @@ function frame(now) {
     // ---------- the 3D hotel is the outside; hide it once you are through the door
     if (hotelLoaded) {
       const inside = player.pos.z < -39.5;
-      hotelRoot.visible = qualityName !== 'low' && !inside;
+      hotelRoot.visible = !inside;
       if (levels.exterior.facade) levels.exterior.facade.visible = !hotelRoot.visible;
     }
 

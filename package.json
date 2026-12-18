@@ -1,6 +1,6 @@
 {
   "name": "the-survival-for-dimensions",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "The Survival for Dimensions — a single-file WebGL horror game. Chapter one: Hotel 104.",
   "type": "module",
   "main": "build.mjs",
